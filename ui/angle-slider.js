@@ -21,10 +21,13 @@ template.innerHTML = `
             overflow: visible;
             touch-action: none;
         }
+        /* Measured on screen rather than in the drawing, so dials and pads of any
+           size share one track weight. */
         .track {
             fill: none;
             stroke: #dcdcdc;
-            stroke-width: 6;
+            stroke-width: 0.29em;
+            vector-effect: non-scaling-stroke;
         }
         .hand {
             stroke: var(--fill, var(--primary));
@@ -36,6 +39,9 @@ template.innerHTML = `
         .knob {
             fill: var(--fill, var(--primary));
             cursor: grab;
+        }
+        .knob:focus {
+            outline: none;
         }
         .knob:focus-visible {
             outline: 2px solid var(--highlight);
@@ -166,8 +172,12 @@ export class AngleSlider extends HTMLElement {
 
     snapAngle(angle) {
         const step = this.step || 1;
+        // Multiplying back by a fractional step leaves float noise (28.8 comes out
+        // as 28.800000000000001), so the result keeps only the step's decimals.
+        const decimals = (String(step).split('.')[1] ?? '').length;
+        const snap = (value) => Number((Math.round(value / step) * step).toFixed(decimals));
         if (this.wraps) {
-            return Math.round((((angle % 360) + 360) % 360) / step) * step;
+            return snap(((angle % 360) + 360) % 360);
         }
         let a = ((angle % 360) + 360) % 360;
         if (a < this.min || a > this.max) {
@@ -175,7 +185,7 @@ export class AngleSlider extends HTMLElement {
             const distToMax = Math.min(Math.abs(a - this.max), 360 - Math.abs(a - this.max));
             a = distToMin <= distToMax ? this.min : this.max;
         }
-        return Math.min(this.max, Math.max(this.min, Math.round(a / step) * step));
+        return Math.min(this.max, Math.max(this.min, snap(a)));
     }
 
     sync() {

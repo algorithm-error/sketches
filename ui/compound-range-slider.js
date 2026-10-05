@@ -12,6 +12,7 @@ template.innerHTML = `
         }
         .label {
             color: var(--color);
+            white-space: nowrap;
         }
         help-text {
             --size: var(--font-size);
@@ -57,7 +58,20 @@ template.innerHTML = `
 // the two-handle counterpart of compound-slider.
 export class CompoundRangeSlider extends HTMLElement {
     static get observedAttributes() {
-        return ['label', 'help', 'min', 'max', 'step', 'from', 'to', 'decimals', 'size', 'disabled', 'debounce'];
+        return [
+            'label',
+            'help',
+            'min',
+            'max',
+            'step',
+            'from',
+            'to',
+            'decimals',
+            'size',
+            'disabled',
+            'debounce',
+            'input-cols',
+        ];
     }
 
     labelEl;
@@ -138,6 +152,20 @@ export class CompoundRangeSlider extends HTMLElement {
         if (this.hasAttribute('size')) {
             [this.fromInput, this.toInput].forEach((el) => el.setAttribute('size', this.getAttribute('size')));
         }
+        // `input-cols` is digits per field, "from,to": ",14" sizes only the second,
+        // and a single number sizes both. A sized field drops the fixed width.
+        const cols = (this.getAttribute('input-cols') ?? '').split(',');
+        const colsFor = [cols[0], cols.length > 1 ? cols[1] : cols[0]];
+        [this.fromInput, this.toInput].forEach((el, index) => {
+            const count = colsFor[index]?.trim();
+            if (count) {
+                el.setAttribute('cols', count);
+                el.style.width = 'auto';
+            } else {
+                el.removeAttribute('cols');
+                el.style.width = '';
+            }
+        });
         this.slider.setAttribute('from', this.from);
         this.slider.setAttribute('to', this.to);
         this.fromInput.setAttribute('value', this.from.toFixed(this.decimals()));

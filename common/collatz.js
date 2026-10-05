@@ -39,10 +39,10 @@ export const getCurve = (
             } else {
                 angle = number % 2 === 0 ? initialAngle + evenAngle : initialAngle - oddAngle;
             }
-            const vector = p5.createVector(previous.x, previous.y);
-            const direction = P5.Vector.fromAngle(angle, typeof step === 'function' ? step(index) : -step);
-            vector.add(direction);
-            vertices.push({ x: vector.x, y: vector.y });
+            // Plain arithmetic rather than p5 vectors: a big growth makes millions of these.
+            // A step function also gets the number, so a length can depend on it.
+            const length = typeof step === 'function' ? step(index, number) : -step;
+            vertices.push({ x: previous.x + Math.cos(angle) * length, y: previous.y + Math.sin(angle) * length });
         } else {
             const { x, y } = origin;
             vertices.push({ x, y });
@@ -82,14 +82,51 @@ export const getGrowth = (
         accumulateAngle = true,
         filter = (index) => true,
         optimized = false,
+        // Starting numbers to draw instead of every one from 2 up to `from`,
+        // e.g. a random sample from a range too big to walk.
+        seeds: chosenSeeds,
         getSequence = getCollatzSequence,
     } = {},
 ) => {
-    const growth = [];
-    for (let index = 2; index < from; index++) {
-        if (!filter(index)) {
-            continue;
+    const seeds = [];
+    if (chosenSeeds) {
+        seeds.push(...chosenSeeds.filter((seed) => filter(seed)));
+    } else {
+        for (let index = 2; index < from; index++) {
+            if (filter(index)) {
+                seeds.push(index);
+            }
         }
+    }
+    // With real Collatz sequences a seed's curve is the start of another curve
+    // exactly when its number turns up inside that other seed's sequence: from
+    // there on both follow the same numbers, so the same vertices. Dropping those
+    // seeds before building any curve is linear, and leaves the pairwise
+    // comparison below far fewer curves to check.
+    if (optimized && getSequence === getCollatzSequence) {
+        const passed = new Set();
+        const ends = seeds.map((seed) => {
+            const sequence = getSequence(seed, to, roundness);
+            for (let index = 0; index < sequence.length - 1; index++) {
+                passed.add(sequence[index]);
+            }
+            return sequence[sequence.length - 1];
+        });
+        const kept = new Set();
+        const keptSeeds = seeds.filter((seed, index) => {
+            const end = ends[index];
+            if (passed.has(end) || kept.has(end)) {
+                return false;
+            }
+            kept.add(end);
+            return true;
+        });
+        seeds.length = 0;
+        seeds.push(...keptSeeds);
+    }
+
+    const growth = [];
+    for (const index of seeds) {
         const curve = getCurve(p5, {
             from: index,
             to,
@@ -109,13 +146,37 @@ export const getGrowth = (
     if (!optimized) {
         return growth;
     }
+    // Longest first, each curve is dropped when it runs within 2px of a curve
+    // already kept. Kept curves' vertices are indexed by vertex number and 2px
+    // cell, so a candidate is only compared with the curves passing near its
+    // last vertex rather than with every kept curve.
+    const threshold = 2;
+    const cellOf = (value) => Math.floor(value / threshold);
+    const index = new Map();
     const uniqueCurves = [];
     let curve;
     while ((curve = growth.pop())) {
+        const last = curve.length - 1;
+        const { x, y } = curve[last];
+        const column = cellOf(x);
+        const row = cellOf(y);
+        const nearby = new Set();
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+                index.get(`${last}:${column + dx}:${row + dy}`)?.forEach((kept) => nearby.add(kept));
+            }
+        }
+        if ([...nearby].some((kept) => curvesMatch(kept, curve, threshold, false))) {
+            continue;
+        }
         uniqueCurves.push(curve);
-        growth.forEach((otherCurve, index) => {
-            if (curvesMatch(curve, otherCurve, 2, false)) {
-                growth.splice(index, 1);
+        curve.forEach(({ x, y }, vertexIndex) => {
+            const key = `${vertexIndex}:${cellOf(x)}:${cellOf(y)}`;
+            const bucket = index.get(key);
+            if (bucket) {
+                bucket.push(curve);
+            } else {
+                index.set(key, [curve]);
             }
         });
     }

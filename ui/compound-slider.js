@@ -70,7 +70,21 @@ template.innerHTML = `
 
 export class UICompoundSlider extends HTMLElement {
     static get observedAttributes() {
-        return ['label', 'help', 'min', 'max', 'step', 'value', 'decimals', 'size', 'direction', 'length', 'debounce'];
+        return [
+            'label',
+            'help',
+            'min',
+            'max',
+            'step',
+            'value',
+            'decimals',
+            'size',
+            'direction',
+            'length',
+            'debounce',
+            'disabled',
+            'input-cols',
+        ];
     }
 
     labelEl;
@@ -141,6 +155,17 @@ export class UICompoundSlider extends HTMLElement {
                 this.numberInput.setAttribute(attr, this.getAttribute(attr));
             }
         });
+        [this.slider, this.numberInput].forEach((el) => el.toggleAttribute('disabled', this.hasAttribute('disabled')));
+        // `input-cols` sizes the number field to that many digits, as on
+        // compound-range-slider; a sized field drops the fixed width.
+        const cols = this.getAttribute('input-cols')?.trim();
+        if (cols) {
+            this.numberInput.setAttribute('cols', cols);
+            this.numberInput.style.width = 'auto';
+        } else {
+            this.numberInput.removeAttribute('cols');
+            this.numberInput.style.width = '';
+        }
         const value = this.value;
         this.slider.setAttribute('value', value);
         this.numberInput.setAttribute('value', value.toFixed(this.decimals()));

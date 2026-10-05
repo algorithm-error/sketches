@@ -76,6 +76,30 @@
                     <code-snippet></code-snippet>
                 </section>
 
+                <section aria-label="Field width">
+                    <h2>Field width</h2>
+                    <p>
+                        <code>input-cols</code> sizes the number fields to fit that many digits, like
+                        <a href="numeric-input.html">number input</a>'s <code>cols</code>. Give it as
+                        <code>from,to</code>: <code>",14"</code> widens only the second field, and a single number sizes
+                        both.
+                    </p>
+                    <div style="max-width: 20rem">
+                        <compound-range-slider
+                            label="Sequence range"
+                            min="2"
+                            max="20000000000000"
+                            step="1"
+                            from="2"
+                            to="2000000"
+                            decimals="0"
+                            input-cols=",14"
+                        >
+                        </compound-range-slider>
+                    </div>
+                    <code-snippet></code-snippet>
+                </section>
+
                 <section aria-label="In a panel">
                     <h2>In a panel</h2>
                     <div style="max-width: 20rem">

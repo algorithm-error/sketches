@@ -9,14 +9,20 @@ template.innerHTML = `
         :host {
             font-size: var(--font-size);
             display: inline-block;
+            position: relative;
             width: 8em;
             /* Width over height, so a pad standing in for a 16:9 canvas reads
                --ratio: 1.778. Values stay min..max on both axes either way. */
             aspect-ratio: var(--ratio, 1);
         }
+        :host([size="small"]) { width: 5em; }
         :host([disabled]) svg { opacity: 0.4; pointer-events: none; }
+        /* Out of flow, so the box takes its height from --ratio alone rather than
+           from the drawing inside it. */
         svg {
             display: block;
+            position: absolute;
+            inset: 0;
             width: 100%;
             height: 100%;
             overflow: visible;
@@ -25,7 +31,8 @@ template.innerHTML = `
         .track {
             fill: none;
             stroke: #dcdcdc;
-            stroke-width: 2;
+            stroke-width: 0.29em;
+            vector-effect: non-scaling-stroke;
             /* An unfilled shape only hit-tests on its stroke, so without this a
                click inside the pad would fall through instead of moving the knob. */
             pointer-events: all;
@@ -111,10 +118,15 @@ export class VectorPad extends HTMLElement {
 
     connectedCallback() {
         this.sync();
+        // --ratio can be set after the pad has laid itself out; the box then
+        // changes shape, and the drawing has to follow it.
+        this.resizeObserver = new ResizeObserver(() => this.sync());
+        this.resizeObserver.observe(this);
     }
 
     disconnectedCallback() {
         clearTimeout(this.debounceTimer);
+        this.resizeObserver?.disconnect();
     }
 
     attributeChangedCallback() {

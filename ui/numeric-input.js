@@ -100,7 +100,9 @@ export class UINumberInput extends HTMLElement {
         const step = this.hasAttribute('step') ? Number(this.getAttribute('step')) : 1;
         if (!(period > 0) || !(step > 0)) return false;
         const next = Number(this.input.value) + direction * step;
-        this.input.value = min + ((((next - min) % period) + period) % period);
+        // Keep only the step's decimals, so 14.3 - 0.1 is 14.2 rather than 14.199999999999989.
+        const decimals = (String(step).split('.')[1] ?? '').length;
+        this.input.value = Number((min + ((((next - min) % period) + period) % period)).toFixed(decimals));
         return true;
     }
 

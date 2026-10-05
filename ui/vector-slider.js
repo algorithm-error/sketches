@@ -30,6 +30,13 @@ template.innerHTML = `
         coordinate-input {
             align-self: flex-end;
         }
+        :host([size="small"]) .pad {
+            justify-content: flex-start;
+            align-items: flex-end;
+        }
+        :host([size="small"]) coordinate-input {
+            margin-top: auto;
+        }
     </style>
     <div class="head">
         <label class="label" part="label"></label>
@@ -51,7 +58,21 @@ template.innerHTML = `
 // respects the debounce/default-debounce, kept separate from that sync.
 export class VectorSlider extends HTMLElement {
     static get observedAttributes() {
-        return ['label', 'help', 'min', 'max', 'step', 'x', 'y', 'decimals', 'debounce', 'disabled', 'mode', 'point'];
+        return [
+            'label',
+            'help',
+            'min',
+            'max',
+            'step',
+            'x',
+            'y',
+            'decimals',
+            'debounce',
+            'disabled',
+            'mode',
+            'point',
+            'size',
+        ];
     }
 
     labelEl;
@@ -140,6 +161,8 @@ export class VectorSlider extends HTMLElement {
             el.setAttribute('x', this.x);
             el.setAttribute('y', this.y);
         });
+        if (this.hasAttribute('size')) this.pad.setAttribute('size', this.getAttribute('size'));
+        else this.pad.removeAttribute('size');
         this.coordInput.setAttribute('decimals', this.hasAttribute('decimals') ? this.getAttribute('decimals') : '2');
     }
 

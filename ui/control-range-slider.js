@@ -68,9 +68,11 @@ template.innerHTML = `
             opacity: 0.4;
             cursor: not-allowed;
         }
-        input[type="range"]:focus-visible {
+        /* Two thumbs share one track, so the ring marks the thumb that has focus:
+           Tab goes to the low one, then the high one. */
+        input[type="range"]:focus-visible::-webkit-slider-thumb {
             outline: 2px solid var(--highlight);
-            outline-offset: 3px;
+            outline-offset: 1px;
         }
     </style>
     <div class="track">

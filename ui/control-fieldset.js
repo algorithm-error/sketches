@@ -7,6 +7,8 @@ template.innerHTML = `
             box-sizing: border-box;
             border: 1px solid color-mix(in srgb, var(--foreground) 50%, transparent);
             border-radius: 0.25em;
+            /* Cancels the side padding and border, so the content lines up with controls outside the fieldset. */
+            margin: 0 calc(-0.75em - 1px);
             padding: 1.25em 0.75em 1em 0.75em;
             display: flex;
             flex-direction: column;
