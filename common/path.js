@@ -1,10 +1,23 @@
 export function Path(p5, vertices = []) {
     this.vertices = vertices;
     this.reverse = () => this.vertices.reverse();
-    this.getAngleAt = (point) => {
-        const distances = this.vertices.map(({ x, y }) => p5.dist(x, y, point.x, point.y));
-        const min = Math.min(...distances);
-        const index = Math.min(distances.indexOf(min), this.vertices.length - 2);
+    // `near` limits the search to the vertices around that index, for a point moving along the path.
+    this.getClosestIndex = (point, near) => {
+        const first = near === undefined ? 0 : Math.max(0, near - 1);
+        const last = near === undefined ? this.vertices.length - 1 : Math.min(this.vertices.length - 1, near + 2);
+        let index = first;
+        let min = Infinity;
+        for (let i = first; i <= last; i++) {
+            const distance = p5.dist(this.vertices[i].x, this.vertices[i].y, point.x, point.y);
+            if (distance < min) {
+                min = distance;
+                index = i;
+            }
+        }
+        return index;
+    };
+    this.getAngleAt = (point, near) => {
+        const index = Math.min(this.getClosestIndex(point, near), this.vertices.length - 2);
         const closest = this.vertices[index];
         const direction = p5.createVector(point.x - closest.x, point.y - closest.y);
         const next = this.vertices[index + 1];

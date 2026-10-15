@@ -16,7 +16,7 @@ const out = process.argv[2] ? resolve(process.argv[2]) : join(root, 'dist');
 const unpublished = ['attractors/texts/'];
 
 const paths = ['LICENSE', 'text.css', ...Object.keys(vendor)];
-for (const dir of ['attractors', 'common', 'libraries', 'mesh']) {
+for (const dir of ['attractors', 'collatz', 'common', 'libraries', 'mesh']) {
     for (const entry of readdirSync(join(root, dir), { recursive: true, withFileTypes: true })) {
         const path = join(entry.parentPath, entry.name).slice(root.length);
         if (entry.isFile() && entry.name !== '.DS_Store' && !unpublished.some((prefix) => path.startsWith(prefix))) {

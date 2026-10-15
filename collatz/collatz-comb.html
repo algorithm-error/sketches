@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>collatz comb</title>
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+        </style>
+        <script src="../node_modules/p5/lib/p5.js"></script>
+        <script src="../node_modules/p5.js-svg/dist/p5.svg.js"></script>
+        <script type="module" src="../ui/index.js"></script>
+        <script type="module">
+            import { getMesh } from '../common/collatz.js';
+            import { Curve } from '../common/curve.js';
+            import { SketchDriver } from '../common/sketch-driver.js';
+
+            window.P5 = p5;
+
+            const defaults = { oddAngle: 45.9, evenAngle: 40.5, step: 30, iterations: 500, roundness: 2 };
+
+            const controls = {
+                oddAngle: document.querySelector('#param-oddAngle'),
+                evenAngle: document.querySelector('#param-evenAngle'),
+                step: document.querySelector('#param-step'),
+                iterations: document.querySelector('#param-iterations'),
+                roundness: document.querySelector('#param-roundness'),
+                saveButton: document.querySelector('#save-button'),
+                resetButton: document.querySelector('#reset-button'),
+            };
+
+            const driver = new SketchDriver(defaults, controls, (values) => sketch.rerender(values));
+            // Everything but the seed, so Reset keeps the current randomness.
+            controls.resetButton.addEventListener('click', () => {
+                const { seed, ...rest } = defaults;
+                Object.assign(driver.values, rest);
+            });
+
+            const sketch = (function initialize(p5, root, defaults = {}) {
+                const api = { remove: () => {}, rerender: () => {}, save: () => {} };
+                new p5((p5) => {
+                    const canvasSize = { width: window.innerWidth, height: window.innerHeight };
+
+                    // The last values drawn, for Save.
+                    let current = defaults;
+                    api.remove = () => p5.remove();
+                    api.rerender = (next) => {
+                        current = next;
+                        p5.draw(next);
+                    };
+                    api.save = (name) => {
+                        const buffer = p5.createGraphics(canvasSize.width, canvasSize.height, p5.SVG);
+                        p5.draw(current, buffer);
+                        const markup = new XMLSerializer().serializeToString(buffer._renderer.svg);
+                        buffer.remove();
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+                        link.download = name;
+                        link.click();
+                        URL.revokeObjectURL(link.href);
+                    };
+
+                    p5.setup = () => {
+                        p5.createCanvas(canvasSize.width, canvasSize.height);
+                        p5.noLoop();
+                    };
+
+                    const p5Instance = p5;
+                    p5.draw = (values = defaults, p5 = p5Instance) => {
+                        p5.background(255);
+                        p5.noFill();
+
+                        const { oddAngle, evenAngle, step, iterations, roundness } = values;
+                        const growth = getMesh(p5Instance, {
+                            from: iterations,
+                            origin: { x: canvasSize.width / 2, y: canvasSize.height * 0.95 },
+                            initialAngle: p5.PI / 2,
+                            oddAngle: p5.radians(oddAngle),
+                            evenAngle: p5.radians(evenAngle),
+                            step,
+                            roundness,
+                            optimized: true,
+                        });
+                        growth.forEach((vertices) => {
+                            p5.stroke(0, 0, 255, 100);
+                            p5.strokeWeight(1);
+                            const curve = new Curve(p5, vertices);
+                            curve.render();
+
+                            // Teeth: short strokes hanging off each segment, leaning away from the turn.
+                            vertices.forEach((vertex, index, vertices) => {
+                                if (index === 0) {
+                                    return;
+                                }
+                                const previousVertex = vertices[index - 1];
+                                const count = 10;
+                                const angle = previousVertex.x < vertex.x ? Math.PI * 1.25 : Math.PI * 0.75;
+                                for (let tooth = 0; tooth < count; tooth++) {
+                                    const x = p5.map(tooth, 0, count, vertex.x, previousVertex.x);
+                                    const y = p5.map(tooth, 0, count, vertex.y, previousVertex.y);
+                                    const vector = P5.Vector.fromAngle(angle, step);
+                                    p5.line(x, y, x + vector.x, y + vector.y);
+                                }
+                            });
+                        });
+                    };
+                }, root);
+                return api;
+            })(p5, document.querySelector('main'), driver.values);
+
+            controls.saveButton.addEventListener('click', () =>
+                sketch.save(`collatz-comb-${driver.values.iterations}-${driver.values.step}.svg`),
+            );
+        </script>
+    </head>
+
+    <body>
+        <main></main>
+        <control-theme>
+            <control-panel placement="left" heading="Collatz comb">
+                <control-row>
+                    <compound-angle-slider
+                        id="param-oddAngle"
+                        label="Odd"
+                        style="--fill: red"
+                        min="0"
+                        max="360"
+                        step="0.5"
+                        decimals="1"
+                    ></compound-angle-slider>
+                    <compound-angle-slider
+                        id="param-evenAngle"
+                        label="Even"
+                        min="0"
+                        max="360"
+                        step="0.5"
+                        decimals="1"
+                    ></compound-angle-slider>
+                </control-row>
+                <control-row>
+                    <compound-slider
+                        id="param-step"
+                        label="Step"
+                        min="1"
+                        max="100"
+                        step="1"
+                        decimals="0"
+                    ></compound-slider>
+                    <compound-slider
+                        id="param-roundness"
+                        label="Roundness"
+                        min="2"
+                        max="8"
+                        step="2"
+                        decimals="0"
+                    ></compound-slider>
+                </control-row>
+                <compound-slider
+                    id="param-iterations"
+                    label="Iterations"
+                    help="Number of lines, one per seed"
+                    min="10"
+                    max="2000"
+                    step="1"
+                    decimals="0"
+                ></compound-slider>
+                <control-row>
+                    <control-button id="save-button" stretch variant="accent">Save SVG</control-button>
+                    <control-button id="reset-button" stretch variant="outline">Reset</control-button>
+                </control-row>
+                <apply-button stretch disabled variant="transparent">Changes applied live</apply-button>
+            </control-panel>
+        </control-theme>
+    </body>
+</html>

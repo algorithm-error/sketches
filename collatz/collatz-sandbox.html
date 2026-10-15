@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>collatz conjecture</title>
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+        </style>
+        <script src="../node_modules/p5/lib/p5.js"></script>
+        <script src="../node_modules/p5.js-svg/dist/p5.svg.js"></script>
+        <script type="module" src="../ui/index.js"></script>
+        <script type="module">
+            import { getGrowth, sampleSeeds } from '../common/collatz.js';
+            import { SketchDriver } from '../common/sketch-driver.js';
+
+            window.P5 = p5;
+
+            const base = {
+                oddAngle: 13.5,
+                evenAngle: 28.5,
+                step: 6,
+                roundness: 2,
+                origin: { x: 0.49, y: 0.49 },
+                // Lines end once their sequence drops below `from` (then jump straight to 1),
+                // and start from numbers below `to`: every one of them, or a random sample.
+                range: { from: 250, to: 10000 },
+                // Direction lines start in, in degrees: 0 points right, 270 up.
+                startAngle: 270,
+                // A string, as the URL carries it; the toggle is wired by hand below.
+                // Coral, after Edmund Harriss's Collatz coral: a number k gets a segment
+                // k / (1 + k^1.2) long, so lines slow down as numbers grow, and `sampleSize`
+                // seeds are picked at random from the range instead of every number in it.
+                coral: 'false',
+                // Veins: lines ending in the left half of the drawing are blue, the rest
+                // red, as in a diagram of the blood vessels. Only Cardiovascular sets it,
+                // so it has no control.
+                veins: 'false',
+                // Perlin noise picks each turn instead of the sequence, as in metal-sponge.
+                noise: 'false',
+                seed: 1,
+                sampleSize: 2000,
+            };
+
+            const presets = {
+                default: base,
+                lips: {
+                    ...base,
+                    step: 1,
+                    oddAngle: 28.8,
+                    evenAngle: 14.2,
+                    roundness: 1,
+                    origin: { x: 0.66, y: 0.47 },
+                    range: { from: 2, to: 2000000 },
+                    startAngle: 133,
+                    coral: 'true',
+                    seed: 1791192761782,
+                    sampleSize: 8280,
+                },
+                cardiovascular: {
+                    ...base,
+                    step: 1,
+                    oddAngle: 28.9,
+                    evenAngle: 19.4,
+                    roundness: 1,
+                    origin: { x: 0.32, y: 0.56 },
+                    range: { from: 2, to: 2000000 },
+                    startAngle: 133,
+                    coral: 'true',
+                    veins: 'true',
+                    seed: 1791192761782,
+                    sampleSize: 3170,
+                },
+                nautilus: {
+                    ...base,
+                    step: 7,
+                    oddAngle: 28.9,
+                    evenAngle: 19.4,
+                    roundness: 5,
+                    origin: { x: 0.38, y: 0.32 },
+                    range: { from: 2, to: 2000000 },
+                    startAngle: 133,
+                    coral: 'true',
+                    seed: 1791192761782,
+                    sampleSize: 3170,
+                },
+                pampas: {
+                    ...base,
+                    oddAngle: 8.1,
+                    evenAngle: 4.8,
+                    step: 1,
+                    roundness: 1,
+                    origin: { x: 0.11, y: 0.84 },
+                    range: { from: 2, to: 20000000000000 },
+                    startAngle: 292,
+                    coral: 'true',
+                    seed: 1791192761782,
+                    sampleSize: 790,
+                },
+                // From metal-sponge, with its angles and steps, and its iterations as the top
+                // of the range. There noise picks each turn; here the real sequences do, so
+                // these only resemble the originals.
+                sponge: {
+                    ...base,
+                    oddAngle: 67.5,
+                    evenAngle: 51.3,
+                    step: 10,
+                    range: { from: 2, to: 7500 },
+                    origin: { x: 0.5, y: 0.5 },
+                },
+                mesh: {
+                    ...base,
+                    oddAngle: 90,
+                    evenAngle: 90,
+                    step: 25,
+                    range: { from: 2, to: 3500 },
+                    origin: { x: 0.5, y: 0.5 },
+                },
+                clip: {
+                    ...base,
+                    oddAngle: 0,
+                    evenAngle: 135,
+                    step: 60,
+                    range: { from: 2, to: 100 },
+                    origin: { x: 0.35, y: 0.35 },
+                },
+                thistle: {
+                    ...base,
+                    oddAngle: 16,
+                    evenAngle: 155,
+                    step: 15,
+                    range: { from: 2, to: 4500 },
+                    origin: { x: 0.5, y: 0.5 },
+                },
+                bagel: {
+                    ...base,
+                    oddAngle: 30,
+                    evenAngle: 327,
+                    step: 78,
+                    range: { from: 2, to: 1200 },
+                    origin: { x: 0.5, y: 0.5 },
+                },
+                metalSponge: {
+                    ...base,
+                    oddAngle: 67.5,
+                    evenAngle: 51.3,
+                    step: 10,
+                    range: { from: 2, to: 228 },
+                    origin: { x: 0.5, y: 0.5 },
+                    noise: 'true',
+                },
+            };
+            const named = new URLSearchParams(window.location.search).get('preset');
+            const defaults = { preset: 'default', panel: 'true', ...(presets[named] ?? presets.default) };
+
+            const controls = {
+                preset: document.querySelector('#param-preset'),
+                oddAngle: document.querySelector('#param-oddAngle'),
+                evenAngle: document.querySelector('#param-evenAngle'),
+                step: document.querySelector('#param-step'),
+                roundness: document.querySelector('#param-roundness'),
+                origin: document.querySelector('#param-origin'),
+                range: document.querySelector('#param-range'),
+                startAngle: document.querySelector('#param-startAngle'),
+                seed: document.querySelector('#param-seed'),
+                sampleSize: document.querySelector('#param-sampleSize'),
+                saveButton: document.querySelector('#save-button'),
+                resetButton: document.querySelector('#reset-button'),
+            };
+
+            // The origin pad stands in for the canvas, so it gets the canvas aspect ratio
+            // instead of the default square. Set before the driver writes x and y, since
+            // the pad lays itself out from the ratio when those change.
+            controls.origin.style.setProperty('--ratio', window.innerWidth / window.innerHeight);
+
+            // The driver renders inside an animation frame, before the browser paints, so a
+            // slow draw would hold the panel still; a timeout lets the control that changed
+            // show its new state first.
+            const driver = new SketchDriver(defaults, controls, (values) => setTimeout(() => sketch.rerender(values)));
+
+            if (!['true', 'false', 'fixed'].includes(driver.values.panel)) {
+                driver.values.panel = 'true';
+            }
+            // The panel is display:none in the markup so it cannot flash before this runs.
+            const panel = document.querySelector('control-panel');
+            panel.style.display = driver.values.panel === 'false' ? 'none' : '';
+            panel.toggleAttribute('fixed', driver.values.panel === 'fixed');
+            driver.subscribe('preset', (name) => driver.setDefaults(presets[name]));
+            controls.resetButton.addEventListener('click', () =>
+                Object.assign(driver.values, presets[driver.values.preset]),
+            );
+
+            // The Coral and Noise toggles write their params as strings and enable the
+            // controls they use. Noise has no numbers to divide or size segments by.
+            const coralToggle = document.querySelector('#param-coral');
+            const noiseToggle = document.querySelector('#param-noise');
+            const syncToggles = () => {
+                const coral = driver.values.coral === 'true';
+                const noise = driver.values.noise === 'true';
+                coralToggle.toggleAttribute('checked', coral);
+                noiseToggle.toggleAttribute('checked', noise);
+                [coralToggle, controls.roundness].forEach((control) => control.toggleAttribute('disabled', noise));
+                controls.sampleSize.toggleAttribute('disabled', !coral || noise);
+                controls.seed.toggleAttribute('disabled', !coral && !noise);
+                controls.range.setAttribute(
+                    'help',
+                    noise
+                        ? 'Line lengths: shortest and longest'
+                        : 'Lines end below the first and start below the second',
+                );
+            };
+            syncToggles();
+            coralToggle.addEventListener('change', (event) => {
+                driver.values.coral = String(event.detail.checked);
+            });
+            noiseToggle.addEventListener('change', (event) => {
+                driver.values.noise = String(event.detail.checked);
+            });
+            driver.subscribe('coral', syncToggles);
+            driver.subscribe('noise', syncToggles);
+
+            // Drawing every number in the range is only feasible up to a point; a sample
+            // can reach much further. Switching Coral off from a range past that point pulls
+            // the top back to the default, which draws in a moment, rather than to the limit,
+            // which takes seconds. A noise line is as long as its number, so noise stops much lower.
+            const rangeLimit = () => {
+                if (driver.values.noise === 'true') return 2000;
+                return driver.values.coral === 'true' ? 20000000000000 : 100000;
+            };
+            const syncRangeLimit = () => {
+                const { from, to } = driver.values.range;
+                if (to > rangeLimit()) {
+                    const top = Math.min(base.range.to, rangeLimit());
+                    driver.values.range = { from: Math.min(from, top), to: top };
+                }
+                syncRangeTrack(driver.values.range);
+            };
+            // The track runs up to twice the top, so a small range is not squeezed into the
+            // left end of a long track; dragging to the end doubles it on the next change.
+            const syncRangeTrack = ({ to }) => {
+                controls.range.setAttribute('max', Math.min(rangeLimit(), Math.max(100, to * 2)));
+            };
+            syncRangeLimit();
+            driver.subscribe('coral', syncRangeLimit);
+            driver.subscribe('noise', syncRangeLimit);
+            driver.subscribe('range', syncRangeTrack);
+
+            const sketch = (function initialize(p5, root, defaults = {}) {
+                const api = { remove: () => {}, rerender: () => {}, save: () => {} };
+                new p5((p5) => {
+                    const canvasSize = { width: window.innerWidth, height: window.innerHeight };
+
+                    // The last values drawn, for Save.
+                    let current = defaults;
+                    api.remove = () => p5.remove();
+                    api.rerender = (next) => {
+                        current = next;
+                        p5.draw(next);
+                    };
+                    api.save = (name) => {
+                        const buffer = p5.createGraphics(canvasSize.width, canvasSize.height, p5.SVG);
+                        p5.draw(current, buffer);
+                        const markup = new XMLSerializer().serializeToString(buffer._renderer.svg);
+                        buffer.remove();
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+                        link.download = name;
+                        link.click();
+                        URL.revokeObjectURL(link.href);
+                    };
+
+                    p5.setup = () => {
+                        p5.createCanvas(canvasSize.width, canvasSize.height);
+                        p5.noLoop();
+                    };
+
+                    const p5Instance = p5;
+                    p5.draw = (values = defaults, p5 = p5Instance) => {
+                        p5.background(255);
+                        p5.noFill();
+
+                        const {
+                            oddAngle,
+                            evenAngle,
+                            step,
+                            roundness,
+                            origin,
+                            range,
+                            startAngle,
+                            veins,
+                            seed,
+                            sampleSize,
+                        } = values;
+                        const noise = values.noise === 'true';
+                        const coral = values.coral === 'true' && !noise;
+
+                        // A line for number n takes n turns, each odd or even by the noise at (turn, n).
+                        p5Instance.noiseSeed(seed);
+                        const getNoiseSequence = (from) => {
+                            const sequence = [];
+                            for (let number = 0; number < from; number++) {
+                                sequence.push(p5Instance.noise(number, from) > 0.5 ? 1 : 2);
+                            }
+                            return sequence;
+                        };
+
+                        const growth = getGrowth(p5Instance, {
+                            from: range.to,
+                            to: range.from,
+                            origin: { x: canvasSize.width * origin.x, y: canvasSize.height * origin.y },
+                            initialAngle: p5.radians(startAngle),
+                            oddAngle: p5.radians(oddAngle),
+                            evenAngle: p5.radians(evenAngle),
+                            // Coral lengths are tiny in pixels, hence the factor of 20 on step.
+                            step: coral ? (index, number) => (number / (1 + number ** 1.2)) * step * 20 : () => step,
+                            seeds: coral
+                                ? sampleSeeds(p5Instance, seed, sampleSize, Math.max(2, range.from), range.to)
+                                : undefined,
+                            // Noise lines share no turns, so the dedupe would only cost time.
+                            filter: noise ? (number) => number >= range.from : undefined,
+                            getSequence: noise ? getNoiseSequence : undefined,
+                            roundness,
+                            optimized: !noise,
+                        });
+                        // Veins split the lines at the middle of where they end. Each colour
+                        // is drawn as one run, so a plotter can take them as two layers.
+                        const ends = growth.map((curve) => curve[curve.length - 1].x);
+                        const middle = (Math.min(...ends) + Math.max(...ends)) / 2;
+                        const isVein = (curve) => veins === 'true' && curve[curve.length - 1].x < middle;
+                        const layers = [
+                            { color: [0, 0, 255, 100], curves: growth.filter(isVein) },
+                            { color: [255, 0, 0, 100], curves: growth.filter((curve) => !isVein(curve)) },
+                        ];
+                        layers.forEach(({ color, curves }) => {
+                            p5.stroke(...color);
+                            curves.forEach((curve) => {
+                                p5.beginShape();
+                                curve.forEach(({ x, y }, index, curve) => {
+                                    if (index === 0 || index === curve.length - 1) {
+                                        p5.curveVertex(x, y);
+                                    }
+                                    p5.curveVertex(x, y);
+                                });
+                                p5.endShape();
+                            });
+                        });
+                    };
+                }, root);
+                return api;
+            })(p5, document.querySelector('main'), driver.values);
+
+            controls.saveButton.addEventListener('click', () =>
+                sketch.save(`collatz-${driver.values.range.from}-${driver.values.range.to}-${driver.values.step}.svg`),
+            );
+        </script>
+    </head>
+
+    <body>
+        <main></main>
+        <control-theme>
+            <control-panel placement="right" heading="Collatz" style="display: none">
+                <labeled-select id="param-preset" label="Preset" stretch>
+                    <option value="default">Default</option>
+                    <option value="lips">Lips</option>
+                    <option value="cardiovascular">Cardiovascular</option>
+                    <option value="nautilus">Nautilus</option>
+                    <option value="pampas">Pampas</option>
+                    <option value="sponge">Sponge</option>
+                    <option value="mesh">Mesh</option>
+                    <option value="clip">Paper clip</option>
+                    <option value="thistle">Thistle</option>
+                    <option value="bagel">Bagel</option>
+                    <option value="metalSponge">Metal sponge</option>
+                </labeled-select>
+                <compound-range-slider
+                    id="param-range"
+                    label="Sequence"
+                    input-cols="3,14"
+                    help="Lines end below the first and start below the second"
+                    min="2"
+                    max="100000"
+                    step="1"
+                    decimals="0"
+                ></compound-range-slider>
+                <control-row>
+                    <compound-angle-slider
+                        id="param-oddAngle"
+                        label="Odd angle"
+                        style="--fill: red"
+                        min="0"
+                        max="360"
+                        step="0.1"
+                        decimals="1"
+                    ></compound-angle-slider>
+                    <compound-angle-slider
+                        id="param-evenAngle"
+                        label="Even angle"
+                        min="0"
+                        max="360"
+                        step="0.1"
+                        decimals="1"
+                    ></compound-angle-slider>
+                </control-row>
+                <control-row>
+                    <compound-slider
+                        id="param-step"
+                        label="Step"
+                        min="1"
+                        max="100"
+                        step="1"
+                        decimals="0"
+                        input-cols="5     "
+                    ></compound-slider>
+                    <compound-slider
+                        id="param-roundness"
+                        label="(3n + 1) / x"
+                        min="1"
+                        max="8"
+                        step="1"
+                        decimals="0"
+                        input-cols="2"
+                    ></compound-slider>
+                </control-row>
+                <labeled-input label="Perlin noise" help="Noise picks each turn instead of the sequence">
+                    <control-toggle id="param-noise"></control-toggle>
+                </labeled-input>
+                <control-fieldset>
+                    <labeled-input
+                        label='Edmund Harriss&apos;s "Coral"'
+                        help="Shorter segments for bigger numbers, random sample"
+                    >
+                        <control-toggle id="param-coral"></control-toggle>
+                    </labeled-input>
+                    <compound-seed id="param-seed"></compound-seed>
+                    <compound-slider
+                        id="param-sampleSize"
+                        label="Sample size"
+                        min="10"
+                        max="20000"
+                        step="10"
+                        decimals="0"
+                    ></compound-slider>
+                </control-fieldset>
+                <control-row>
+                    <labeled-input label="Sequence origin" direction="column" style="justify-content: flex-start">
+                        <vector-pad id="param-origin" min="0" max="1" step="0.01" point></vector-pad>
+                    </labeled-input>
+                    <labeled-input label="Sequence angle" direction="column" style="justify-content: flex-start">
+                        <angle-slider id="param-startAngle" min="0" max="360" step="1"></angle-slider>
+                    </labeled-input>
+                </control-row>
+                <control-row>
+                    <control-button id="save-button" stretch variant="accent">Save SVG</control-button>
+                    <control-button id="reset-button" stretch variant="outline">Reset</control-button>
+                </control-row>
+                <apply-button stretch disabled variant="transparent">Changes applied live</apply-button>
+            </control-panel>
+        </control-theme>
+    </body>
+</html>

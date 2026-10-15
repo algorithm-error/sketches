@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>collatz tubes</title>
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+        </style>
+        <script src="../node_modules/p5/lib/p5.js"></script>
+        <script src="../node_modules/p5.js-svg/dist/p5.svg.js"></script>
+        <script type="module" src="../ui/index.js"></script>
+        <script type="module">
+            import { getCollatzSequence, getForks, getGrowth, sampleSeeds } from '../common/collatz.js';
+            import { FlowField } from '../common/flow-field.js';
+            import { Path } from '../common/path.js';
+            import { Spiral } from '../common/spiral.js';
+            import { SketchDriver } from '../common/sketch-driver.js';
+
+            window.P5 = p5;
+
+            const defaults = {
+                panel: 'true',
+                seed: Date.now(),
+                oddAngle: 15.3,
+                evenAngle: 20.7,
+                // By eye: straight up on a tall window, 20° to the left on a wide one, so the coral fills it.
+                angle: Math.round(
+                    270 - 20 * Math.min(1, Math.max(0, (window.innerWidth / window.innerHeight - 0.7) / 0.8)),
+                ),
+                step: 12,
+                diameter: 20,
+                range: { from: 2, to: 300 },
+                roundness: 2,
+                root: 1,
+                // Where the root sits, as a fraction of the canvas.
+                origin: { x: 0.05, y: 0.127 },
+                debug: 'false',
+                // `sampleSize` starting numbers picked at random from the range, with the same seed.
+                sample: 'false',
+                sampleSize: 300,
+            };
+
+            const controls = {
+                seed: document.querySelector('#param-seed'),
+                oddAngle: document.querySelector('#param-oddAngle'),
+                evenAngle: document.querySelector('#param-evenAngle'),
+                angle: document.querySelector('#param-angle'),
+                step: document.querySelector('#param-step'),
+                diameter: document.querySelector('#param-diameter'),
+                range: document.querySelector('#param-range'),
+                roundness: document.querySelector('#param-roundness'),
+                root: document.querySelector('#param-root'),
+                origin: document.querySelector('#param-origin'),
+                sampleSize: document.querySelector('#param-sampleSize'),
+                saveButton: document.querySelector('#save-button'),
+                resetButton: document.querySelector('#reset-button'),
+            };
+
+            // The pad stands in for the canvas, so it gets the canvas aspect ratio. Set before
+            // the driver writes x and y, since the pad lays itself out from the ratio.
+            controls.origin.style.setProperty('--ratio', window.innerWidth / window.innerHeight);
+
+            const driver = new SketchDriver(defaults, controls, (values) => sketch.rerender(values));
+
+            if (!['true', 'false', 'fixed'].includes(driver.values.panel)) {
+                driver.values.panel = 'true';
+            }
+            // The panel is display:none in the markup so it cannot flash before this runs.
+            const panel = document.querySelector('control-panel');
+            panel.style.display = driver.values.panel === 'false' ? 'none' : '';
+            panel.toggleAttribute('fixed', driver.values.panel === 'fixed');
+            const debugToggle = document.querySelector('#param-debug');
+            debugToggle.toggleAttribute('checked', driver.values.debug === 'true');
+            debugToggle.addEventListener('change', (event) => {
+                driver.values.debug = String(event.detail.checked);
+            });
+            driver.subscribe('debug', (value) => debugToggle.toggleAttribute('checked', value === 'true'));
+            const sampleToggle = document.querySelector('#param-sample');
+            const syncSample = (value) => {
+                sampleToggle.toggleAttribute('checked', value === 'true');
+                controls.sampleSize.toggleAttribute('disabled', value !== 'true');
+            };
+            syncSample(driver.values.sample);
+            sampleToggle.addEventListener('change', (event) => {
+                driver.values.sample = String(event.detail.checked);
+            });
+            driver.subscribe('sample', syncSample);
+            // Everything but the seed, so Reset keeps the current randomness.
+            controls.resetButton.addEventListener('click', () => {
+                const { seed, ...rest } = defaults;
+                Object.assign(driver.values, rest);
+            });
+
+            const sketch = (function initialize(p5, root, defaults = {}) {
+                const api = { remove: () => {}, rerender: () => {}, save: () => {} };
+                new p5((p5) => {
+                    const canvasSize = { width: window.innerWidth, height: window.innerHeight };
+
+                    // The last values drawn, for Save.
+                    let current = defaults;
+                    api.remove = () => p5.remove();
+                    api.rerender = (next) => {
+                        current = next;
+                        p5.draw(next);
+                    };
+                    api.save = (name) => {
+                        const buffer = p5.createGraphics(canvasSize.width, canvasSize.height, p5.SVG);
+                        p5.draw(current, buffer);
+                        const markup = new XMLSerializer().serializeToString(buffer._renderer.svg);
+                        buffer.remove();
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+                        link.download = name;
+                        link.click();
+                        URL.revokeObjectURL(link.href);
+                    };
+
+                    p5.setup = () => {
+                        p5.createCanvas(canvasSize.width, canvasSize.height);
+                        p5.noLoop();
+                    };
+
+                    const p5Instance = p5;
+                    p5.draw = (values = defaults, p5 = p5Instance) => {
+                        p5.background(255);
+                        p5.noFill();
+
+                        const {
+                            seed,
+                            oddAngle,
+                            evenAngle,
+                            angle,
+                            step,
+                            diameter,
+                            range,
+                            roundness,
+                            origin,
+                            debug,
+                            sample,
+                            sampleSize,
+                        } = values;
+                        const root = Number(values.root);
+                        // The track reaches past each end by the range's width, at least 250, so the range stays
+                        // a third of the track and dragging to an end always has room to go further.
+                        const pad = Math.max(250, range.to - range.from);
+                        controls.range.setAttribute('min', Math.max(2, range.from - pad));
+                        controls.range.setAttribute('max', range.to + pad);
+                        const numbers =
+                            sample === 'true'
+                                ? sampleSeeds(p5Instance, seed, sampleSize, range.from, range.to + 1)
+                                : Array.from({ length: range.to - range.from + 1 }, (_, index) => range.from + index);
+                        const forks = getForks(numbers, roundness, 1, 100, 'size');
+                        // The whole tree's forks, so picking one does not shrink the list. The
+                        // current root stays in it even when it is not a fork.
+                        const roots = [...new Set([1, ...forks, root])];
+                        if ([...controls.root.children].map((option) => option.value).join() !== roots.join()) {
+                            controls.root.replaceChildren(
+                                ...roots.map((value) => new Option(Math.round(value * 10) / 10, value)),
+                            );
+                        }
+                        p5Instance.noiseSeed(seed);
+                        const noiseIncrement = 0.05;
+                        const flowField = new FlowField(p5Instance, {
+                            // Indexed by place along a sequence, and none runs this long.
+                            width: 1000,
+                            height: 1,
+                            cellSize: 1,
+                            initialize: (p5, column, row) => p5.noise(column * noiseIncrement, row * noiseIncrement),
+                        });
+
+                        const growth = getGrowth(p5Instance, {
+                            seeds: numbers.filter((number) => getCollatzSequence(number, 2, roundness).includes(root)),
+                            origin: { x: 0, y: 0 },
+                            initialAngle: p5.radians(angle),
+                            oddAngle: p5.radians(oddAngle),
+                            evenAngle: p5.radians(evenAngle),
+                            step: (index) => (flowField.getValueAtPoint({ x: index, y: 0 }) + 1) * step * 2,
+                            roundness,
+                            optimized: true,
+                        })
+                            // Every curve starts at 1, so the root sits at the same place in all of them.
+                            .map((vertices) =>
+                                vertices.slice(vertices.findIndex(({ number }) => number === root)).reverse(),
+                            )
+                            // Moved so the root lands on the origin.
+                            .map((vertices) => {
+                                const { x, y } = vertices[vertices.length - 1];
+                                const dx = canvasSize.width * origin.x - x;
+                                const dy = canvasSize.height * origin.y - y;
+                                return vertices.map((vertex) => ({ ...vertex, x: vertex.x + dx, y: vertex.y + dy }));
+                            })
+                            .filter((vertices, index) => index % 4 === 0);
+
+                        growth.forEach((vertices, index) => {
+                            if (index % 3 === 0) {
+                                return;
+                            }
+                            const path = new Path(p5Instance, vertices);
+                            // Each spiral gets its own noise, the same on every draw.
+                            p5Instance.noiseSeed(seed + index);
+                            const spiral = new Spiral(p5Instance, {
+                                path,
+                                steps: Infinity,
+                                step: 5,
+                                radius: diameter / 2,
+                            });
+                            p5.strokeWeight(1);
+                            p5.stroke(255, 0, 0, 100);
+                            p5.beginShape();
+                            spiral.vertices.forEach(({ x, y }, index, curve) => {
+                                if (index === 0 || index === curve.length - 1) {
+                                    p5.curveVertex(x, y);
+                                }
+                                p5.curveVertex(x, y);
+                            });
+                            p5.endShape();
+                        });
+
+                        if (debug !== 'true') {
+                            return;
+                        }
+                        const labels = new Map();
+                        growth.forEach((vertices, index) => {
+                            if (index % 3 !== 0) {
+                                vertices.forEach((vertex) => labels.set(vertex.number, vertex));
+                            }
+                        });
+                        p5.textFont('monospace');
+                        p5.textSize(11);
+                        p5.textAlign(p5.CENTER, p5.CENTER);
+                        p5.noStroke();
+                        labels.forEach(({ x, y }, number) => {
+                            p5.fill(255);
+                            p5.rect(x - 18, y - 8, 36, 16);
+                            p5.fill(
+                                Number.isInteger(number) && number >= range.from && number <= range.to
+                                    ? '#ff0000'
+                                    : 120,
+                            );
+                            p5.text(Math.round(number * 10) / 10, x, y);
+                        });
+                    };
+                }, root);
+                return api;
+            })(p5, document.querySelector('main'), driver.values);
+
+            controls.saveButton.addEventListener('click', () =>
+                sketch.save(
+                    `collatz-tubes-${driver.values.range.from}-${driver.values.range.to}-${driver.values.step}.svg`,
+                ),
+            );
+        </script>
+    </head>
+
+    <body>
+        <main></main>
+        <control-theme>
+            <control-panel placement="left" heading="Collatz tubes" style="display: none">
+                <compound-seed id="param-seed"></compound-seed>
+                <control-row>
+                    <compound-angle-slider
+                        id="param-oddAngle"
+                        label="Odd"
+                        style="--fill: red"
+                        min="0"
+                        max="360"
+                        step="0.5"
+                        decimals="1"
+                    ></compound-angle-slider>
+                    <compound-angle-slider
+                        id="param-evenAngle"
+                        label="Even"
+                        min="0"
+                        max="360"
+                        step="0.5"
+                        decimals="1"
+                    ></compound-angle-slider>
+                </control-row>
+                <control-row>
+                    <compound-slider
+                        id="param-step"
+                        label="Step"
+                        min="1"
+                        max="100"
+                        step="1"
+                        decimals="0"
+                    ></compound-slider>
+                    <compound-slider
+                        id="param-diameter"
+                        label="Diameter"
+                        min="2"
+                        max="100"
+                        step="1"
+                        decimals="0"
+                    ></compound-slider>
+                </control-row>
+                <compound-range-slider
+                    id="param-range"
+                    label="Sequences"
+                    help="Starting numbers, one sequence each"
+                    min="2"
+                    max="500"
+                    step="1"
+                    decimals="0"
+                ></compound-range-slider>
+                <control-row>
+                    <labeled-input label="Sample">
+                        <control-toggle id="param-sample"></control-toggle>
+                    </labeled-input>
+                    <compound-slider
+                        id="param-sampleSize"
+                        label="Size"
+                        min="10"
+                        max="5000"
+                        step="10"
+                        decimals="0"
+                    ></compound-slider>
+                </control-row>
+                <control-row>
+                    <compound-slider
+                        id="param-roundness"
+                        label="Roundness"
+                        min="2"
+                        max="4"
+                        step="1"
+                        decimals="0"
+                    ></compound-slider>
+                    <labeled-select id="param-root" label="Root" stretch>
+                        <option value="1">1</option>
+                    </labeled-select>
+                </control-row>
+                <control-row>
+                    <labeled-input label="Root origin" direction="column" style="justify-content: flex-start">
+                        <vector-pad id="param-origin" min="0" max="1" step="0.01" point></vector-pad>
+                    </labeled-input>
+                    <compound-angle-slider
+                        id="param-angle"
+                        label="Coral"
+                        min="0"
+                        max="360"
+                        step="0.5"
+                        decimals="1"
+                    ></compound-angle-slider>
+                </control-row>
+                <labeled-input label="Debug" help="Numbers on top of the curves">
+                    <control-toggle id="param-debug"></control-toggle>
+                </labeled-input>
+                <control-row>
+                    <control-button id="save-button" stretch variant="accent">Save SVG</control-button>
+                    <control-button id="reset-button" stretch variant="outline">Reset</control-button>
+                </control-row>
+                <apply-button stretch disabled variant="transparent">Changes applied live</apply-button>
+            </control-panel>
+        </control-theme>
+    </body>
+</html>

@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="">
+    <head>
+        <title>collatz graph</title>
+        <script src="../node_modules/p5/lib/p5.js"></script>
+        <script src="../node_modules/p5.js-svg/dist/p5.svg.js"></script>
+        <script type="module" src="../ui/index.js"></script>
+        <script type="module">
+            import { getTree, getGraph } from '../common/collatz.js';
+            import { Curve } from '../common/curve.js';
+            import { Line } from '../common/line.js';
+            import { SketchDriver } from '../common/sketch-driver.js';
+            window.P5 = p5;
+
+            // Number of rows in the tree for a range: the longest line's vertex count.
+            const treeDepth = ({ from, to }) => branchDepth(getTree(to, from));
+
+            function branchDepth(branch) {
+                const last = branch[branch.length - 1];
+                const chainLength = Array.isArray(last) ? branch.length - 1 : branch.length;
+                if (!Array.isArray(last)) return chainLength;
+                return chainLength + Math.max(...last.map(branchDepth));
+            }
+
+            const defaults = {
+                panel: 'true',
+                range: { from: 4430, to: 8850 },
+                trim: { from: 42, to: 177 },
+                horizontalSpacing: 3,
+                verticalSpacing: 6,
+            };
+            const controls = {
+                range: document.querySelector('#param-range'),
+                trim: document.querySelector('#param-trim'),
+                horizontalSpacing: document.querySelector('#param-horizontalSpacing'),
+                verticalSpacing: document.querySelector('#param-verticalSpacing'),
+                saveButton: document.querySelector('#save-button'),
+                resetButton: document.querySelector('#reset-button'),
+            };
+            const driver = new SketchDriver(defaults, controls, (values) => sketch.rerender(values));
+
+            if (!['true', 'false', 'fixed'].includes(driver.values.panel)) {
+                driver.values.panel = 'true';
+            }
+            // The panel is display:none in the markup so it cannot flash before this runs.
+            const panel = document.querySelector('control-panel');
+            panel.style.display = driver.values.panel === 'false' ? 'none' : '';
+            panel.toggleAttribute('fixed', driver.values.panel === 'fixed');
+            controls.resetButton.addEventListener('click', () => Object.assign(driver.values, defaults));
+
+            // The trim track spans the tree's depth, so it follows the range. A top
+            // handle sitting at the end stays at the end when the depth changes.
+            let trimMax = treeDepth(driver.values.range);
+            const syncTrimWindow = (range) => {
+                const depth = treeDepth(range);
+                const { from, to } = driver.values.trim;
+                const nextTo = to >= trimMax || to > depth ? depth : to;
+                trimMax = depth;
+                controls.trim.setAttribute('max', depth);
+                driver.values.trim = { from: Math.min(from, depth - 1), to: nextTo };
+            };
+            syncTrimWindow(driver.values.range);
+            driver.subscribe('range', syncTrimWindow);
+
+            const sketch = (function initialize(p5, root, defaults = {}) {
+                const api = { remove: () => {}, rerender: () => {}, save: () => {} };
+                new p5((p5) => {
+                    const padding = 20;
+                    const linesPerBranch = 1;
+
+                    // The last values drawn, for Save.
+                    let current = defaults;
+                    api.remove = () => p5.remove();
+                    api.rerender = (next) => {
+                        current = next;
+                        p5.draw(next);
+                    };
+                    api.save = (name) => {
+                        // draw has already sized the canvas to these lines.
+                        const buffer = p5.createGraphics(p5.width, p5.height, p5.SVG);
+                        p5.draw(current, buffer);
+                        const markup = new XMLSerializer().serializeToString(buffer._renderer.svg);
+                        buffer.remove();
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+                        link.download = name;
+                        link.click();
+                        URL.revokeObjectURL(link.href);
+                    };
+
+                    p5.setup = () => {
+                        p5.createCanvas(1, 1);
+                        p5.noLoop();
+                        p5.noFill();
+                    };
+
+                    const p5Instance = p5;
+                    p5.draw = (values = defaults, p5 = p5Instance) => {
+                        const { range, trim, horizontalSpacing, verticalSpacing } = values;
+                        // One polyline per leaf branch, running from 1 at the top down the tree.
+                        const tree = getTree(range.to, range.from);
+                        const graph = getGraph(tree, { horizontalSpacing, verticalSpacing });
+                        // Nodes past the window's right edge are pulled back onto it.
+                        const right = window.innerWidth - padding * 2;
+                        const ys = Object.keys(graph.rows)
+                            .map(Number)
+                            .sort((a, b) => a - b);
+                        const first = graph.rows[0][0];
+                        const count = first.branches * linesPerBranch;
+                        const lines = [...new Array(count)].fill(undefined).map(() => []);
+                        for (const y of ys) {
+                            const nodes = graph.rows[y];
+                            const layer = [...lines];
+                            for (const { x, branches } of nodes) {
+                                const size = branches * linesPerBranch;
+                                const slice = layer.splice(0, size);
+                                slice.forEach((line, index, lines) => {
+                                    const offsetX = p5Instance.map(
+                                        index,
+                                        0,
+                                        lines.length,
+                                        -linesPerBranch / 2,
+                                        linesPerBranch / 2,
+                                    );
+                                    line.push({ x: Math.min(x + offsetX, right), y });
+                                });
+                            }
+                        }
+                        // Vertices run from the root downwards, so dropping the first few
+                        // trims the top and capping the length trims the bottom. The rows
+                        // left move up to start at the top of the canvas.
+                        const top = trim.from * verticalSpacing;
+                        const trimmed = lines
+                            .map((vertices) =>
+                                vertices.slice(trim.from, trim.to).map(({ x, y }) => ({ x, y: y - top })),
+                            )
+                            .filter((vertices) => vertices.length >= 2);
+                        const bottom = Math.max(0, ...trimmed.map((vertices) => vertices[vertices.length - 1].y));
+                        const width = Math.min(graph.width, right) + padding * 2;
+                        const height = bottom + padding * 2;
+                        if (p5 === p5Instance && (width !== p5.width || height !== p5.height)) {
+                            p5.resizeCanvas(width, height);
+                        }
+
+                        p5.background(255);
+                        p5.push();
+                        p5.translate(padding, padding);
+                        p5.stroke('#ff0000');
+                        p5.strokeWeight(1);
+                        p5.noFill();
+                        // A line breaks at every steep segment, so only the flat ones are drawn:
+                        // those moving at least three times further across than down.
+                        for (const vertices of trimmed) {
+                            let run = [vertices[0]];
+                            for (let index = 1; index <= vertices.length; index++) {
+                                const vertex = vertices[index];
+                                const previous = vertices[index - 1];
+                                if (vertex && Math.abs(vertex.x - previous.x) >= 3 * Math.abs(vertex.y - previous.y)) {
+                                    run.push(vertex);
+                                    continue;
+                                }
+                                if (run.length >= 2) {
+                                    new Line(p5, run).render();
+                                }
+                                run = [vertex];
+                            }
+                        }
+                        p5.pop();
+                    };
+                }, root);
+                return api;
+            })(p5, document.querySelector('main'), driver.values);
+
+            controls.saveButton.addEventListener('click', () =>
+                sketch.save(`collatz-graph-${driver.values.range.from}-${driver.values.range.to}.svg`),
+            );
+        </script>
+    </head>
+    <body style="margin: 0; padding: 0; overflow: auto">
+        <main></main>
+        <control-theme>
+            <control-panel
+                heading="Collatz interference"
+                style="
+                    display: none;
+                    position: fixed;
+                    left: 1rem;
+                    top: 1rem;
+                    max-height: calc(100vh - 2rem);
+                    overflow-y: auto;
+                "
+            >
+                <control-column>
+                    <help-text style="--size: var(--font-size)"
+                        >Every line follows one path of the Collatz tree, from 1 at the top down to a leaf.</help-text
+                    >
+
+                    <compound-range-slider
+                        id="param-range"
+                        label="Sequence"
+                        help="Lowest and highest number in the tree"
+                        min="2"
+                        max="9000"
+                        step="1"
+                        decimals="0"
+                    ></compound-range-slider>
+
+                    <compound-range-slider
+                        id="param-trim"
+                        label="Trim"
+                        help="Vertices kept per line, counted down from the top"
+                        min="0"
+                        step="1"
+                        decimals="0"
+                    ></compound-range-slider>
+
+                    <control-row>
+                        <compound-slider
+                            id="param-horizontalSpacing"
+                            input-cols="3"
+                            label="X spacing"
+                            min="1"
+                            max="20"
+                            step="1"
+                            decimals="0"
+                        ></compound-slider>
+                        <compound-slider
+                            id="param-verticalSpacing"
+                            input-cols="3"
+                            label="Y spacing"
+                            min="1"
+                            max="30"
+                            step="1"
+                            decimals="0"
+                        ></compound-slider>
+                    </control-row>
+
+                    <control-row>
+                        <control-button id="save-button" stretch variant="accent">Save SVG</control-button>
+                        <control-button id="reset-button" stretch variant="outline">Reset</control-button>
+                    </control-row>
+                </control-column>
+            </control-panel>
+        </control-theme>
+    </body>
+</html>

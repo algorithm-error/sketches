@@ -74,6 +74,10 @@ link.href = iframe.src;
 Style the elements already there — `figure`, `iframe`, `figcaption` — or give the
 one element a class.
 
+**Do not wrap code used once in a helper.** A function called from one place only
+makes the reader jump back and forth on the page. Write the code where it runs. Pull
+it out when a second sketch needs it, and then into `common/`.
+
 ## Parameters
 
 **A sketch with parameters is driven by `SketchDriver`.** Give it the defaults, the
@@ -130,6 +134,10 @@ const sketch = (function initialize(p5, root, defaults = {}) {
 
 That api is the whole surface between the driver and the sketch: the render callback
 is `(values) => sketch.rerender(values)`, and a save button calls `sketch.save()`.
+
+**Save is `p5.draw` with another renderer.** `api.save` makes an SVG buffer the size of
+the canvas and calls `p5.draw(values, buffer)`. Draw already sized the canvas, so do not
+pull draw's work out into a helper just so save can measure it: compute it inside draw.
 
 ## UI kit
 

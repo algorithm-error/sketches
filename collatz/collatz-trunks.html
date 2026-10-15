@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>collatz trunks</title>
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+        </style>
+        <script src="../node_modules/p5/lib/p5.js"></script>
+        <script src="../node_modules/p5.js-svg/dist/p5.svg.js"></script>
+        <script type="module" src="../ui/index.js"></script>
+        <script type="module">
+            import { Grid } from '../common/grid.js';
+            import { getCollatzSequence } from '../common/collatz.js';
+            import { Spiral } from '../common/spiral.js';
+            import { Path } from '../common/path.js';
+            import { movePolygon, scalePolygon } from '../common/geometry.js';
+            import { SketchDriver } from '../common/sketch-driver.js';
+
+            window.P5 = p5;
+
+            const defaults = { seed: Date.now(), iterations: 100, cellSize: 20 };
+
+            const controls = {
+                seed: document.querySelector('#param-seed'),
+                iterations: document.querySelector('#param-iterations'),
+                cellSize: document.querySelector('#param-cellSize'),
+                saveButton: document.querySelector('#save-button'),
+                resetButton: document.querySelector('#reset-button'),
+            };
+
+            const driver = new SketchDriver(defaults, controls, (values) => sketch.rerender(values));
+            // Everything but the seed, so Reset keeps the current randomness.
+            controls.resetButton.addEventListener('click', () => {
+                const { seed, ...rest } = defaults;
+                Object.assign(driver.values, rest);
+            });
+
+            const sketch = (function initialize(p5, root, defaults = {}) {
+                const api = { remove: () => {}, rerender: () => {}, save: () => {} };
+                new p5((p5) => {
+                    const canvasSize = { width: window.innerWidth, height: window.innerHeight };
+
+                    // The last values drawn, for Save.
+                    let current = defaults;
+                    api.remove = () => p5.remove();
+                    api.rerender = (next) => {
+                        current = next;
+                        p5.draw(next);
+                    };
+                    api.save = (name) => {
+                        const buffer = p5.createGraphics(canvasSize.width, canvasSize.height, p5.SVG);
+                        p5.draw(current, buffer);
+                        const markup = new XMLSerializer().serializeToString(buffer._renderer.svg);
+                        buffer.remove();
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+                        link.download = name;
+                        link.click();
+                        URL.revokeObjectURL(link.href);
+                    };
+
+                    p5.setup = () => {
+                        p5.createCanvas(canvasSize.width, canvasSize.height);
+                        p5.noLoop();
+                    };
+
+                    const p5Instance = p5;
+                    p5.draw = (values = defaults, p5 = p5Instance) => {
+                        p5.background(255);
+                        p5.noFill();
+
+                        const { seed, iterations, cellSize } = values;
+                        p5Instance.randomSeed(seed);
+                        p5Instance.noiseSeed(seed);
+                        const origin = { x: canvasSize.width / 2, y: canvasSize.height * 0.95 };
+                        const sequences = new Array(iterations).fill(undefined).map((element, index) => {
+                            return index > 2 ? getCollatzSequence(index, 10) : [];
+                        });
+
+                        // We are moving through the grid from top to bottom, left to right one step at a time,
+                        // turning clockwise if the number is even and counter-clockwise if odd
+                        const grid = new Grid(p5Instance, 100, 100, () => 0);
+                        sequences.forEach((sequence) => {
+                            const position = { column: 0, row: 0 };
+                            sequence.forEach((number) => {
+                                const value = grid.get(position.column, position.row);
+                                grid.set(position.column, position.row, value + 1);
+                                if (number % 2 === 0) {
+                                    position.column++;
+                                } else {
+                                    position.row++;
+                                }
+                            });
+                        });
+
+                        // groups paths by x
+                        const groups = {};
+                        grid.traverse((column, row, value) => {
+                            if (value === 0) {
+                                return;
+                            }
+                            const start = { x: origin.x - column * cellSize, y: origin.y - row * cellSize };
+                            const vertices = [start];
+                            for (let index = 0; index < cellSize; index++) {
+                                vertices.push({
+                                    x: start.x + p5Instance.random(-cellSize / 4, cellSize / 4),
+                                    y: start.y - (index + 1) * cellSize,
+                                });
+                            }
+                            const first = vertices[0];
+                            groups[first.x] = [...(groups[first.x] ?? []), [vertices, value]];
+                        });
+                        p5.stroke(0, 0, 255, 100);
+                        p5.strokeWeight(1);
+                        for (const group of Object.values(groups)) {
+                            for (const [vertices, value] of group) {
+                                const scaled = scalePolygon(vertices, 1.4);
+                                const aligned = movePolygon(scaled, { x: 0, y: canvasSize.height - scaled[0].y - 50 });
+                                const path = new Path(p5Instance, aligned);
+                                const spiral = new Spiral(p5Instance, {
+                                    path,
+                                    step: cellSize / 10,
+                                    steps: Math.min(value * cellSize + 825, 825),
+                                    radius: cellSize / 2.6,
+                                });
+                                p5.beginShape();
+                                spiral.vertices.forEach(({ x, y }, index, curve) => {
+                                    if (index === 0 || index === curve.length - 1) {
+                                        p5.curveVertex(x, y);
+                                    }
+                                    p5.curveVertex(x, y);
+                                });
+                                p5.endShape();
+                            }
+                        }
+                    };
+                }, root);
+                return api;
+            })(p5, document.querySelector('main'), driver.values);
+
+            controls.saveButton.addEventListener('click', () =>
+                sketch.save(`collatz-trunks-${driver.values.iterations}.svg`),
+            );
+        </script>
+    </head>
+
+    <body>
+        <main></main>
+        <control-theme>
+            <control-panel placement="left" heading="Collatz trunks">
+                <compound-seed id="param-seed"></compound-seed>
+                <control-row>
+                    <compound-slider
+                        id="param-iterations"
+                        label="Iterations"
+                        min="4"
+                        max="1000"
+                        step="1"
+                        decimals="0"
+                    ></compound-slider>
+                    <compound-slider
+                        id="param-cellSize"
+                        label="Cell"
+                        min="4"
+                        max="60"
+                        step="1"
+                        decimals="0"
+                    ></compound-slider>
+                </control-row>
+                <control-row>
+                    <control-button id="save-button" stretch variant="accent">Save SVG</control-button>
+                    <control-button id="reset-button" stretch variant="outline">Reset</control-button>
+                </control-row>
+                <apply-button stretch disabled variant="transparent">Changes applied live</apply-button>
+            </control-panel>
+        </control-theme>
+    </body>
+</html>

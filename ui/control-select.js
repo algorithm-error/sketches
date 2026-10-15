@@ -68,9 +68,16 @@ export class ControlSelect extends HTMLElement {
         // clone the light-DOM options into the shadow <select> instead (leaving
         // the originals in place keeps introspection/tooling working normally).
         if (!this.optionsMoved) {
-            Array.from(this.children).forEach((child) => this.select.appendChild(child.cloneNode(true)));
+            this.copyOptions();
+            // Options added or removed later are copied again, as a native <select> would show them.
+            new MutationObserver(() => this.copyOptions()).observe(this, { childList: true });
             this.optionsMoved = true;
         }
+        this.sync();
+    }
+
+    copyOptions() {
+        this.select.replaceChildren(...Array.from(this.children).map((child) => child.cloneNode(true)));
         this.sync();
     }
 

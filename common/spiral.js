@@ -7,6 +7,8 @@ export function Spiral(p5, { path, steps = 100, step = 5, radius: radii = 20, fr
     const delta = step / factor;
     const polar = P5.Vector.fromAngle(0, Array.isArray(radii) ? radii[0] : radii);
     let center = start;
+    // The path vertex closest to the center, which only moves forward.
+    let near = 0;
     this.vertices = [];
     this.centers = [];
     /** Number of vertices in one turn of the spiral */
@@ -42,7 +44,8 @@ export function Spiral(p5, { path, steps = 100, step = 5, radius: radii = 20, fr
         } else {
             polar.setMag(p5.map(radiusNoise, 0, 1, radii, radii * 2));
         }
-        const direction = P5.Vector.fromAngle(path.getAngleAt(center), delta * deltaNoise);
+        near = path.getClosestIndex(center, near);
+        const direction = P5.Vector.fromAngle(path.getAngleAt(center, near), delta * deltaNoise);
         this.vertices.push({ x: center.x + polar.x, y: center.y + polar.y });
         this.centers.push(center);
         center = { x: center.x + direction.x, y: center.y + direction.y };
@@ -70,8 +73,10 @@ export function Spiral(p5, { path, steps = 100, step = 5, radius: radii = 20, fr
     };
 
     if (steps === Infinity) {
+        // Until the center reaches the end of the path, or the end of the noise strip.
+        const end = path.vertices[path.vertices.length - 1];
         let index = 0;
-        while (index < 4000 /* && p5.createVector(end.x - center.x, end.y - center.y).heading()*/) {
+        while (index < 1000 * factor && p5.dist(center.x, center.y, end.x, end.y) > step) {
             this.addVertex(index);
             index++;
         }

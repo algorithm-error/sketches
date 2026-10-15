@@ -61,6 +61,10 @@ export class LabeledSelect extends HTMLElement {
             this.select.setAttribute('part', 'select');
             Array.from(this.children).forEach((child) => this.select.appendChild(child.cloneNode(true)));
             this.shadowRoot.querySelector('label').appendChild(this.select);
+            // Options changed later are passed on to the control-select.
+            new MutationObserver(() => {
+                this.select.replaceChildren(...Array.from(this.children).map((child) => child.cloneNode(true)));
+            }).observe(this, { childList: true });
             this.select.addEventListener('change', (event) => {
                 event.stopPropagation();
                 this.setAttribute('value', event.detail.value);

@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>collatz numbers</title>
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+        </style>
+        <script src="../node_modules/p5/lib/p5.js"></script>
+        <script src="../node_modules/p5.js-svg/dist/p5.svg.js"></script>
+        <script type="module" src="../ui/index.js"></script>
+        <script type="module">
+            import { getCollatzSequence, getCurve, getForks, getGraph, getTree } from '../common/collatz.js';
+            import { SketchDriver } from '../common/sketch-driver.js';
+
+            window.P5 = p5;
+
+            // Numbers in the longest sequence for a range, counted from the root: what the trim can go up to.
+            const longestLine = ({ from, to }, roundness, root) => {
+                let longest = 1;
+                for (let number = from; number <= to; number++) {
+                    const sequence = getCollatzSequence(number, 2, roundness);
+                    const start = sequence.indexOf(root);
+                    if (start !== -1) {
+                        longest = Math.max(longest, sequence.length - start);
+                    }
+                }
+                return longest;
+            };
+
+            const defaults = {
+                panel: 'true',
+                view: 'graph',
+                range: { from: 32, to: 50 },
+                roundness: 2,
+                root: 1,
+                trim: { from: 1, to: 70 },
+            };
+
+            const controls = {
+                view: document.querySelector('#param-view'),
+                range: document.querySelector('#param-range'),
+                roundness: document.querySelector('#param-roundness'),
+                root: document.querySelector('#param-root'),
+                trim: document.querySelector('#param-trim'),
+                saveButton: document.querySelector('#save-button'),
+                resetButton: document.querySelector('#reset-button'),
+            };
+
+            const driver = new SketchDriver(defaults, controls, (values) => sketch.rerender(values));
+
+            if (!['true', 'false', 'fixed'].includes(driver.values.panel)) {
+                driver.values.panel = 'true';
+            }
+            // The panel is display:none in the markup so it cannot flash before this runs.
+            const panel = document.querySelector('control-panel');
+            panel.style.display = driver.values.panel === 'false' ? 'none' : '';
+            panel.toggleAttribute('fixed', driver.values.panel === 'fixed');
+            controls.resetButton.addEventListener('click', () => Object.assign(driver.values, defaults));
+
+            // The trim slider spans the longest sequence in the range. A top handle sitting
+            // at the end stays there when the range grows; otherwise both handles are clamped to fit.
+            let trimMax = longestLine(defaults.range, defaults.roundness, defaults.root);
+            const syncTrimWindow = () => {
+                const longest = longestLine(driver.values.range, driver.values.roundness, driver.values.root);
+                const trim = driver.values.trim;
+                const top = Math.min(trim.to >= trimMax ? longest : trim.to, longest);
+                trimMax = longest;
+                controls.trim.setAttribute('max', trimMax);
+                driver.values.trim = { from: Math.min(trim.from, top), to: top };
+            };
+            syncTrimWindow();
+            driver.subscribe('range', syncTrimWindow);
+            driver.subscribe('roundness', syncTrimWindow);
+            driver.subscribe('root', syncTrimWindow);
+
+            const rootControl = document.querySelector('#param-root');
+
+            const sketch = (function initialize(p5, root, defaults = {}) {
+                const api = { remove: () => {}, rerender: () => {}, save: () => {} };
+                new p5((p5) => {
+                    // The last values drawn, for Save.
+                    let current = defaults;
+                    api.remove = () => p5.remove();
+                    api.rerender = (next) => {
+                        current = next;
+                        p5.draw(next);
+                    };
+                    api.save = (name) => {
+                        const buffer = p5.createGraphics(p5.width, p5.height, p5.SVG);
+                        p5.draw(current, buffer);
+                        const markup = new XMLSerializer().serializeToString(buffer._renderer.svg);
+                        buffer.remove();
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+                        link.download = name;
+                        link.click();
+                        URL.revokeObjectURL(link.href);
+                    };
+
+                    p5.setup = () => {
+                        p5.createCanvas(window.innerWidth, window.innerHeight);
+                        p5.noLoop();
+                    };
+
+                    const p5Instance = p5;
+                    p5.draw = (values = defaults, p5 = p5Instance) => {
+                        const { view, range, roundness, root, trim } = values;
+                        const pad = Math.max(50, range.to - range.from);
+                        controls.range.setAttribute('min', Math.max(2, range.from - pad));
+                        controls.range.setAttribute('max', range.to + pad);
+
+                        const forks = getForks(
+                            Array.from({ length: range.to - range.from + 1 }, (_, index) => range.from + index),
+                            roundness,
+                            root,
+                        );
+                        rootControl.setAttribute(
+                            'label',
+                            forks.length
+                                ? `Root, e.g.: ${forks.map((fork) => Math.round(fork * 10) / 10).join(', ')}`
+                                : 'Root',
+                        );
+
+                        // Every number gets a point and a row: its place in the sequence, 1 being row 1.
+                        const points = new Map();
+                        let edges = [];
+                        if (view === 'graph') {
+                            const verticalSpacing = 22;
+                            const graph = getGraph(getTree(range.to, range.from, roundness, root), {
+                                horizontalSpacing: 44,
+                                verticalSpacing,
+                            });
+                            Object.values(graph.positions).forEach(({ value, x, y }) => {
+                                points.set(value, { x, y, row: Math.round(y / verticalSpacing) + 1 });
+                            });
+                            edges = graph.edges;
+                        } else {
+                            // The tubes page's angles, with a fixed step so the numbers have room.
+                            for (let number = range.from; number <= range.to; number++) {
+                                const sequence = getCollatzSequence(number, 2, roundness);
+                                const start = sequence.indexOf(root);
+                                if (start === -1) {
+                                    continue;
+                                }
+                                const vertices = getCurve(p5Instance, {
+                                    from: number,
+                                    initialAngle: p5.PI * 1.5,
+                                    oddAngle: p5.radians(15.3),
+                                    evenAngle: p5.radians(20.7),
+                                    step: () => 40,
+                                    roundness,
+                                });
+                                for (let index = start; index < sequence.length; index++) {
+                                    points.set(sequence[index], { ...vertices[index], row: index - start + 1 });
+                                    if (index > start) {
+                                        edges.push([sequence[index], sequence[index - 1]]);
+                                    }
+                                }
+                            }
+                        }
+
+                        const kept = ({ row }) => row >= trim.from && row <= trim.to;
+                        const shown = [...points.values()].filter(kept);
+                        if (!shown.length) {
+                            p5.background(255);
+                            return;
+                        }
+                        const minX = Math.min(...shown.map(({ x }) => x));
+                        const maxX = Math.max(...shown.map(({ x }) => x));
+                        const minY = Math.min(...shown.map(({ y }) => y));
+                        const maxY = Math.max(...shown.map(({ y }) => y));
+                        const margin = 40;
+                        // Clear of the panel on the left.
+                        const left = margin + 360 - minX;
+                        const top = margin - minY;
+                        if (p5 === p5Instance) {
+                            p5.resizeCanvas(
+                                Math.max(window.innerWidth, maxX - minX + margin * 3 + 360),
+                                Math.max(window.innerHeight, maxY - minY + margin * 2),
+                            );
+                        }
+
+                        p5.background(255);
+                        p5.strokeWeight(1);
+                        p5.stroke(200);
+                        edges.forEach(([child, parent]) => {
+                            const a = points.get(child);
+                            const b = points.get(parent);
+                            if (kept(a) && kept(b)) {
+                                p5.line(left + a.x, top + a.y, left + b.x, top + b.y);
+                            }
+                        });
+
+                        p5.textFont('monospace');
+                        p5.textSize(11);
+                        p5.textAlign(p5.CENTER, p5.CENTER);
+                        points.forEach((point, value) => {
+                            if (!kept(point)) {
+                                return;
+                            }
+                            const { x, y } = point;
+                            const inRange = Number.isInteger(value) && value >= range.from && value <= range.to;
+                            p5.noStroke();
+                            p5.fill(255);
+                            p5.rect(left + x - 18, top + y - 8, 36, 16);
+                            p5.fill(inRange ? '#ff0000' : 120);
+                            p5.text(Math.round(value * 10) / 10, left + x, top + y);
+                        });
+
+                        // Row numbers to the right, so the trim reads off the picture. Coral rows
+                        // are not straight lines, so only the graph gets them.
+                        if (view === 'graph') {
+                            p5.fill(180);
+                            const rows = new Map(shown.map(({ row, y }) => [row, y]));
+                            rows.forEach((y, row) => p5.text(row, left + maxX + margin, top + y));
+                        }
+                    };
+                }, root);
+                return api;
+            })(p5, document.querySelector('main'), driver.values);
+
+            controls.saveButton.addEventListener('click', () =>
+                sketch.save(`collatz-numbers-${driver.values.range.from}-${driver.values.range.to}.svg`),
+            );
+        </script>
+    </head>
+
+    <body>
+        <main></main>
+        <control-theme>
+            <control-panel placement="left" heading="Collatz numbers" style="display: none">
+                <binary-toggle id="param-view" stretch>
+                    <span slot="graph">Graph</span>
+                    <span slot="coral">Coral</span>
+                </binary-toggle>
+                <labeled-numeric-input id="param-root" label="Root" min="1" step="1"></labeled-numeric-input>
+                <compound-range-slider
+                    id="param-range"
+                    label="Sequences"
+                    help="Starting numbers, one sequence each"
+                    min="2"
+                    max="100"
+                    step="1"
+                    decimals="0"
+                ></compound-range-slider>
+                <compound-slider
+                    id="param-roundness"
+                    label="Roundness"
+                    help="1 is 3n+1, 2 halves it to (3n+1)/2"
+                    min="1"
+                    max="4"
+                    step="1"
+                    decimals="0"
+                ></compound-slider>
+                <compound-range-slider
+                    id="param-trim"
+                    label="Trim"
+                    help="Rows kept, counted from 1"
+                    min="1"
+                    max="200"
+                    step="1"
+                    decimals="0"
+                ></compound-range-slider>
+                <help-text
+                    >Every sequence runs from the root out to its starting number. Red: starting numbers. Grey: numbers
+                    passed on the way.</help-text
+                >
+                <control-row>
+                    <control-button id="save-button" stretch variant="accent">Save SVG</control-button>
+                    <control-button id="reset-button" stretch variant="outline">Reset</control-button>
+                </control-row>
+                <apply-button stretch disabled variant="transparent">Changes applied live</apply-button>
+            </control-panel>
+        </control-theme>
+    </body>
+</html>

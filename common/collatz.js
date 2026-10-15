@@ -13,6 +13,139 @@ export const getCollatzSequence = (from = 100, to = 2, roundness = 2) => {
     return sequence.reverse();
 };
 
+// Build the Collatz tree as nested arrays.
+// Numbers are chain nodes, a 2-element array is a fork.
+// Example: [1, 2, 4, 8, 16, [[5, 10, ...], [32, 64, ...]]]
+// roundness=1 gives the standard 3n+1 rule, 2 halves the odd step to (3n+1)/2.
+// `root` keeps only the sequences that pass through it, and only up to it.
+export function getTree(to, from = 2, roundness = 1, root = 1) {
+    const parent = new Map();
+    for (let number = from; number <= to; number++) {
+        const sequence = getCollatzSequence(number, 2, roundness).reverse();
+        const end = sequence.indexOf(root);
+        for (let i = 0; i < end; i++) {
+            parent.set(sequence[i], sequence[i + 1]);
+        }
+    }
+
+    const children = new Map();
+    for (const [node, parentNode] of parent) {
+        if (!children.has(parentNode)) children.set(parentNode, []);
+        children.get(parentNode).push(node);
+    }
+    for (const [, siblings] of children) {
+        siblings.sort((a, b) => a - b);
+    }
+
+    function buildBranch(node) {
+        const chain = [node];
+        let current = node;
+        while ((children.get(current) || []).length === 1) {
+            current = children.get(current)[0];
+            chain.push(current);
+        }
+        const forks = children.get(current) || [];
+        if (forks.length === 2) {
+            chain.push(forks.map(buildBranch));
+        }
+        return chain;
+    }
+
+    return buildBranch(root);
+}
+
+// Forks above `root` in the tree of `numbers`. By 'split', the ones that split most evenly
+// come first: scored by the smaller side, so a trunk with a short twig ranks low.
+// By 'size', the ones with the most numbers above them.
+export function getForks(numbers, roundness = 1, root = 1, count = 3, by = 'split') {
+    const through = new Map();
+    const children = new Map();
+    for (const number of numbers) {
+        const sequence = getCollatzSequence(number, 2, roundness);
+        const start = sequence.indexOf(root);
+        if (start === -1) {
+            continue;
+        }
+        for (let index = start; index < sequence.length; index++) {
+            through.set(sequence[index], (through.get(sequence[index]) ?? 0) + 1);
+            if (index > start) {
+                const parent = sequence[index - 1];
+                children.set(parent, (children.get(parent) ?? new Set()).add(sequence[index]));
+            }
+        }
+    }
+    return [...children]
+        .filter(([value, next]) => value !== root && next.size === 2)
+        .map(([value, next]) => ({
+            value,
+            score: by === 'size' ? through.get(value) : Math.min(...[...next].map((n) => through.get(n))),
+        }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, count)
+        .map(({ value }) => value);
+}
+
+// Lay out the nested tree, returning pixel positions and edges
+export function getGraph(tree, { horizontalSpacing, verticalSpacing }) {
+    const positions = {};
+    const edges = [];
+
+    function branchWidth(branch) {
+        const last = branch[branch.length - 1];
+        if (Array.isArray(last)) {
+            return last.reduce((sum, child) => sum + branchWidth(child), 0);
+        }
+        return 1;
+    }
+
+    function layoutBranch(branch, leftEdge, startRow, depth) {
+        const last = branch[branch.length - 1];
+        const hasFork = Array.isArray(last);
+        const chainLength = hasFork ? branch.length - 1 : branch.length;
+
+        // Layout fork children first so we can center the chain above them
+        let x;
+        if (hasFork) {
+            const [left, right] = last;
+            const leftWidth = branchWidth(left);
+            layoutBranch(left, leftEdge, startRow + chainLength, depth + 1);
+            layoutBranch(right, leftEdge + leftWidth, startRow + chainLength, depth + 1);
+            edges.push([left[0], branch[chainLength - 1]]);
+            edges.push([right[0], branch[chainLength - 1]]);
+            x = (positions[left[0]].x + positions[right[0]].x) / 2;
+        } else {
+            x = leftEdge * horizontalSpacing;
+        }
+
+        // Place chain nodes vertically aligned above the fork
+        const branches = branchWidth(branch);
+        for (let i = 0; i < chainLength; i++) {
+            if (i > 0) edges.push([branch[i], branch[i - 1]]);
+            positions[branch[i]] = {
+                value: branch[i],
+                depth,
+                branches,
+                x,
+                y: (startRow + i) * verticalSpacing,
+            };
+        }
+    }
+
+    layoutBranch(tree, 0, 0, 0);
+
+    let maxX = 0,
+        maxY = 0;
+    const rows = {};
+    for (const node of Object.values(positions)) {
+        if (node.x > maxX) maxX = node.x;
+        if (node.y > maxY) maxY = node.y;
+        if (!rows[node.y]) rows[node.y] = [];
+        rows[node.y].push(node);
+    }
+
+    return { positions, edges, rows, width: maxX, height: maxY };
+}
+
 export const getCurve = (
     p5,
     {
@@ -42,10 +175,14 @@ export const getCurve = (
             // Plain arithmetic rather than p5 vectors: a big growth makes millions of these.
             // A step function also gets the number, so a length can depend on it.
             const length = typeof step === 'function' ? step(index, number) : -step;
-            vertices.push({ x: previous.x + Math.cos(angle) * length, y: previous.y + Math.sin(angle) * length });
+            vertices.push({
+                x: previous.x + Math.cos(angle) * length,
+                y: previous.y + Math.sin(angle) * length,
+                number,
+            });
         } else {
             const { x, y } = origin;
-            vertices.push({ x, y });
+            vertices.push({ x, y, number });
         }
     });
     return vertices;
@@ -66,6 +203,17 @@ const curvesMatch = (first, second, threshold = 2, strict = true) => {
         }
     }
     return true;
+};
+
+// `count` distinct whole numbers from `min` up to `max`, the same for the same seed.
+export const sampleSeeds = (p5, seed, count, min, max) => {
+    p5.randomSeed(seed);
+    const seeds = new Set();
+    const target = Math.min(count, max - min);
+    while (seeds.size < target) {
+        seeds.add(Math.floor(p5.random(min, max)));
+    }
+    return [...seeds];
 };
 
 export const getGrowth = (

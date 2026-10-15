@@ -1,0 +1,12 @@
+[
+    { "left": 20, "top": 20, "from": 2, "to": 20 },
+    { "left": 80, "top": 0, "from": 20, "to": 25 },
+    { "left": 55, "top": 0, "from": 25, "to": 29 },
+    { "left": 60, "top": 0, "from": 31, "to": 35 },
+    { "left": 40, "top": 0, "from": 39, "to": 44 },
+    { "left": 50, "top": 0, "from": 50, "to": 55, "flip": true },
+    { "left": 70, "top": -80, "from": 77, "to": 83, "flip": true },
+    { "left": 120, "top": -40, "from": 55, "to": 58, "flip": false },
+    { "left": 50, "top": 120, "from": 94, "to": 98, "flip": true },
+    { "left": 60, "top": 0, "from": 111, "to": 116, "flip": false }
+]

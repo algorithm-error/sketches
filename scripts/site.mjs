@@ -32,7 +32,7 @@ export function rewrite(source, html) {
     if (source.startsWith('ui/docs/')) {
         return html.replaceAll('../../mesh/', '/sketches/mesh/').replaceAll('../', './');
     }
-    if (!/^(attractors|mesh)\//.test(source)) return html;
+    if (!/^(attractors|collatz|mesh)\//.test(source)) return html;
     return html
         .replaceAll('../node_modules/p5/lib/p5.js', '/sketches/vendor/p5.min.js')
         .replaceAll('../node_modules/p5.js-svg/dist/p5.svg.js', '/sketches/vendor/p5.svg.js')

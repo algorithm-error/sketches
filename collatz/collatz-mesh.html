@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>collatz mesh</title>
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+        </style>
+        <script src="../node_modules/p5/lib/p5.js"></script>
+        <script src="../node_modules/p5.js-svg/dist/p5.svg.js"></script>
+        <script type="module" src="../ui/index.js"></script>
+        <script type="module">
+            import { getMesh, getCollatzSequence } from '../common/collatz.js';
+            import { Curve } from '../common/curve.js';
+            import { SketchDriver } from '../common/sketch-driver.js';
+
+            window.P5 = p5;
+
+            // Vertices in the longest line for a range: what the trim can go up to.
+            const longestLine = ({ from, to }) => {
+                let longest = 2;
+                for (let seed = 2; seed < to; seed++) {
+                    longest = Math.max(longest, getCollatzSequence(seed, from).length);
+                }
+                return longest;
+            };
+
+            const defaultRange = { from: 2, to: 500 };
+            const defaults = {
+                panel: 'true',
+                oddAngle: 40,
+                evenAngle: 40,
+                step: 4,
+                meshAngle: 180,
+                // Origin is a fraction of the canvas, so a saved URL lands in the
+                // same spot on any window size.
+                origin: { x: 0.95, y: 0.5 },
+                // `from` is where sequences stop, `to` the highest number they start from.
+                range: defaultRange,
+                trim: { from: 0, to: longestLine(defaultRange) },
+                // A string, as the URL carries it. It has no control.
+                optimized: 'true',
+                // Chain meshes down the canvas: each starts where the last one's longest line
+                // ends, mirrored to grow back the other way. A string for its toggle.
+                sierra: 'true',
+                // Picks the numbers for each piece after the first.
+                seed: Date.now(),
+            };
+            const controls = {
+                oddAngle: document.querySelector('#param-oddAngle'),
+                evenAngle: document.querySelector('#param-evenAngle'),
+                step: document.querySelector('#param-step'),
+                meshAngle: document.querySelector('#param-meshAngle'),
+                origin: document.querySelector('#param-origin'),
+                range: document.querySelector('#param-range'),
+                trim: document.querySelector('#param-trim'),
+                seed: document.querySelector('#param-seed'),
+                saveButton: document.querySelector('#save-button'),
+            };
+            const driver = new SketchDriver(defaults, controls, (values) => sketch.rerender(values));
+
+            if (!['true', 'false', 'fixed'].includes(driver.values.panel)) {
+                driver.values.panel = 'true';
+            }
+            // The panel is display:none in the markup so it cannot flash before this runs.
+            const panel = document.querySelector('control-panel');
+            panel.style.display = driver.values.panel === 'false' ? 'none' : '';
+            panel.toggleAttribute('fixed', driver.values.panel === 'fixed');
+
+            // The angle, origin and trim controls are off in Sierra mode.
+            const sierraToggle = document.querySelector('#param-sierra');
+            const syncSierra = (value) => {
+                sierraToggle.toggleAttribute('checked', value === 'true');
+                [
+                    controls.oddAngle,
+                    controls.evenAngle,
+                    controls.meshAngle,
+                    controls.origin,
+                    controls.trim,
+                    ...document.querySelectorAll('.sierra-off'),
+                ].forEach((control) => control.toggleAttribute('disabled', value === 'true'));
+            };
+            syncSierra(driver.values.sierra);
+            sierraToggle.addEventListener('change', (event) => {
+                driver.values.sierra = String(event.detail.checked);
+            });
+            driver.subscribe('sierra', syncSierra);
+
+            // The range picker's track stays this long however far up the numbers go,
+            // so it keeps a usable resolution; the window it shows slides instead.
+            // Whatever track is left over after the picked range is split either side
+            // of it, so the window travels with the selection.
+            const rangeSpan = 2000;
+            const syncRangeWindow = ({ from, to }) => {
+                const slack = Math.max(0, (rangeSpan - (to - from)) / 2);
+                const start = Math.max(2, Math.round(from - slack));
+                controls.range.setAttribute('min', start);
+                controls.range.setAttribute('max', Math.max(start + rangeSpan, to));
+            };
+
+            // The trim slider spans the longest line in the current range. A top
+            // handle sitting at the end stays there when the range grows, so the
+            // lines are not cut short; otherwise both handles are clamped to fit.
+            let trimMax = defaults.trim.to;
+            const syncTrimWindow = (range) => {
+                const longest = longestLine(range);
+                const trim = driver.values.trim;
+                const top = Math.min(trim.to >= trimMax ? longest : trim.to, longest);
+                trimMax = longest;
+                controls.trim.setAttribute('max', trimMax);
+                driver.values.trim = { from: Math.min(trim.from, top), to: top };
+            };
+            const syncRange = (range) => {
+                syncRangeWindow(range);
+                syncTrimWindow(range);
+            };
+            syncRange(driver.values.range);
+            driver.subscribe('range', syncRange);
+
+            document
+                .querySelector('#reset-button')
+                .addEventListener('click', () => Object.assign(driver.values, defaults));
+
+            const sketch = (function initialize(p5, root, defaults = {}) {
+                const api = { remove: () => {}, rerender: () => {}, save: () => {} };
+                new p5((p5) => {
+                    const canvasSize = { width: window.innerWidth, height: window.innerHeight };
+
+                    const buildMesh = ({
+                        oddAngle,
+                        evenAngle,
+                        step,
+                        meshAngle,
+                        origin,
+                        range,
+                        trim,
+                        optimized,
+                        sierra,
+                        seed,
+                    }) => {
+                        // A top trim handle at the end of its track cuts nothing, so the longer
+                        // lines of later pieces are kept whole.
+                        const top = trim.to >= trimMax ? Infinity : trim.to;
+                        // The first piece is 2 up to range.to; each later one is a block of the same
+                        // count at a random start in the 20 above.
+                        const span = range.to - 2;
+                        p5.randomSeed(seed);
+                        const piece = (index) => {
+                            const start = index === 0 ? 2 : Math.floor(p5.random(2 + span, 2 + 20 * span));
+                            return (
+                                getMesh(p5, {
+                                    seeds: Array.from({ length: span }, (_, number) => start + number),
+                                    to: range.from,
+                                    origin: { x: 0, y: 0 },
+                                    // getCurve steps backwards along each segment (it passes -step to
+                                    // fromAngle), so the angle handed to it is half a turn from the
+                                    // direction the mesh actually grows in.
+                                    initialAngle: p5.radians(meshAngle + 180),
+                                    oddAngle: p5.radians(oddAngle),
+                                    evenAngle: p5.radians(evenAngle),
+                                    step: step * 1.25 ** index,
+                                    optimized: optimized === 'true',
+                                })
+                                    // A line's vertices run from the shared origin outwards, so
+                                    // dropping the first few trims it at the bottom and capping the
+                                    // length trims it at the top.
+                                    .map((vertices) => vertices.slice(trim.from, top))
+                                    .filter((vertices) => vertices.length >= 2)
+                            );
+                        };
+
+                        // Every other piece is mirrored across the line through its origin that is
+                        // square to the mesh angle: it grows back the other way, and the sideways
+                        // drift keeps its sign, so the chain moves on down (or up) the canvas.
+                        const direction = { x: Math.cos(p5.radians(meshAngle)), y: Math.sin(p5.radians(meshAngle)) };
+                        const mirror = ({ x, y }) => {
+                            const along = x * direction.x + y * direction.y;
+                            return { x: x - 2 * along * direction.x, y: y - 2 * along * direction.y };
+                        };
+                        const meshes = [];
+                        // Sierra starts two thirds across, with the first piece's top 20px below the
+                        // top edge, whatever the origin control says.
+                        const first = piece(0);
+                        const highest = Math.min(...first.flat().map(({ y }) => y));
+                        let at =
+                            sierra === 'true'
+                                ? { x: (canvasSize.width / 5) * 3, y: 20 - highest }
+                                : { x: canvasSize.width * origin.x, y: canvasSize.height * origin.y };
+                        for (let index = 0; index < (sierra === 'true' ? 100 : 1); index++) {
+                            const mesh = index === 0 ? first : piece(index);
+                            if (!mesh.length) {
+                                break;
+                            }
+                            const place = (vertex) => {
+                                const { x, y } = index % 2 ? mirror(vertex) : vertex;
+                                return { x: at.x + x, y: at.y + y };
+                            };
+                            meshes.push(...mesh.map((vertices) => vertices.map(place)));
+                            const longest = mesh.reduce((a, b) => (b.length > a.length ? b : a));
+                            at = place(longest[longest.length - 1]);
+                            // A piece may run past a side, and the next one, mirrored, comes back.
+                            if (at.y < 0 || at.y > canvasSize.height) {
+                                break;
+                            }
+                        }
+                        return meshes;
+                    };
+
+                    // The call that reproduces the current panel state in a sketch of your own.
+                    const meshCode = ({
+                        oddAngle,
+                        evenAngle,
+                        step,
+                        meshAngle,
+                        origin,
+                        range,
+                        trim,
+                        optimized,
+                    }) => `getMesh(p5, {
+    from: ${range.to},
+    to: ${range.from},
+    origin: {x: width * ${origin.x}, y: height * ${origin.y}},
+    initialAngle: p5.radians(${meshAngle} + 180),
+    oddAngle: p5.radians(${oddAngle}),
+    evenAngle: p5.radians(${evenAngle}),
+    step: ${step},
+    optimized: ${optimized},
+})${trim.from || trim.to < trimMax ? `\n    .map((vertices) => vertices.slice(${trim.from}, ${trim.to}))` : ''}`;
+
+                    // The mesh itself: one array of {x, y} vertices per curve, rounded
+                    // so the payload stays readable.
+                    const meshJSON = (values) =>
+                        JSON.stringify(
+                            buildMesh(values).map((vertices) =>
+                                vertices.map(({ x, y }) => ({
+                                    x: Number(x.toFixed(2)),
+                                    y: Number(y.toFixed(2)),
+                                })),
+                            ),
+                        );
+
+                    // The last values drawn, for Save.
+                    let current = defaults;
+                    api.remove = () => p5.remove();
+                    api.rerender = (next) => {
+                        current = next;
+                        p5.draw(next);
+                    };
+                    api.save = (name) => {
+                        const buffer = p5.createGraphics(canvasSize.width, canvasSize.height, p5.SVG);
+                        p5.draw(current, buffer);
+                        const markup = new XMLSerializer().serializeToString(buffer._renderer.svg);
+                        buffer.remove();
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+                        link.download = name;
+                        link.click();
+                        URL.revokeObjectURL(link.href);
+                    };
+
+                    p5.setup = () => {
+                        p5.createCanvas(canvasSize.width, canvasSize.height);
+                        p5.noLoop();
+                        // The origin pad stands in for the canvas, so give it the canvas
+                        // aspect ratio instead of the default square.
+                        controls.origin.style.setProperty('--ratio', canvasSize.width / canvasSize.height);
+
+                        // The copy buttons are commented out in the markup.
+                        // const copy = (id, getText) => {
+                        //     document.querySelector(id).addEventListener('click', () => {
+                        //         navigator.clipboard.writeText(getText(current)).catch((error) => console.warn(error));
+                        //     });
+                        // };
+                        // copy('#copy-call-button', meshCode);
+                        // copy('#copy-json-button', meshJSON);
+                    };
+
+                    const p5Instance = p5;
+                    p5.draw = (values = defaults, p5 = p5Instance) => {
+                        p5.background(255);
+                        p5.noFill();
+                        p5.stroke(0, 0, 255, 100);
+
+                        buildMesh(values).forEach((vertices) => {
+                            const curve = new Curve(p5, vertices);
+                            curve.render();
+                        });
+                    };
+                }, root);
+                return api;
+            })(p5, document.querySelector('main'), driver.values);
+
+            controls.saveButton.addEventListener('click', () =>
+                sketch.save(
+                    `collatz-mesh-fill-${driver.values.range.to}-${driver.values.range.from}-${driver.values.step}.svg`,
+                ),
+            );
+        </script>
+    </head>
+
+    <body>
+        <main></main>
+        <control-theme>
+            <control-panel placement="left" heading="Collatz mesh" style="display: none">
+                <labeled-input label="Sierra" help="Meshes chained back and forth until they leave the canvas">
+                    <control-toggle id="param-sierra"></control-toggle>
+                </labeled-input>
+                <compound-seed id="param-seed"></compound-seed>
+                <control-row>
+                    <compound-angle-slider
+                        id="param-oddAngle"
+                        label="Odd angle"
+                        style="--fill: red"
+                        min="4.5"
+                        max="90"
+                        step="0.5"
+                        decimals="1"
+                    ></compound-angle-slider>
+                    <compound-angle-slider
+                        id="param-evenAngle"
+                        label="Even angle"
+                        min="4.5"
+                        max="90"
+                        step="0.5"
+                        decimals="1"
+                    ></compound-angle-slider>
+                </control-row>
+                <compound-slider
+                    id="param-step"
+                    label="Step"
+                    help="Segment length between sequence points"
+                    min="1"
+                    max="100"
+                    step="1"
+                    decimals="0"
+                ></compound-slider>
+                <control-row>
+                    <labeled-input
+                        class="sierra-off"
+                        label="Origin"
+                        direction="column"
+                        style="justify-content: flex-start"
+                    >
+                        <vector-pad id="param-origin" min="0" max="1" step="0.01" point></vector-pad>
+                    </labeled-input>
+                    <labeled-input
+                        class="sierra-off"
+                        label="Global angle"
+                        direction="column"
+                        style="justify-content: flex-start"
+                    >
+                        <angle-slider id="param-meshAngle" min="0" max="360" step="1"></angle-slider>
+                    </labeled-input>
+                </control-row>
+
+                <compound-range-slider
+                    id="param-range"
+                    label="Sequence range"
+                    help="Where sequences stop, and the highest number they start from"
+                    min="2"
+                    max="2000"
+                    step="1"
+                    decimals="0"
+                ></compound-range-slider>
+
+                <compound-range-slider
+                    id="param-trim"
+                    label="Trim"
+                    help="Vertices kept per line, counted up from the origin"
+                    min="0"
+                    max="200"
+                    step="1"
+                    decimals="0"
+                ></compound-range-slider>
+
+                <control-row>
+                    <control-button id="save-button" stretch variant="accent">Save SVG</control-button>
+                    <control-button id="reset-button" stretch variant="outline">Reset</control-button>
+                </control-row>
+
+                <!--<control-row>
+                    <acknowledge-button id="copy-call-button" stretch variant="outline"
+                        >Copy call<span slot="confirm">Copied</span></acknowledge-button
+                    >
+                    <acknowledge-button id="copy-json-button" stretch variant="outline"
+                        >Copy JSON<span slot="confirm">Copied</span></acknowledge-button
+                    >
+                </control-row>-->
+
+                <apply-button id="apply-button" stretch disabled variant="transparent"
+                    >Changes applied live</apply-button
+                >
+            </control-panel>
+        </control-theme>
+    </body>
+</html>

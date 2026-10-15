@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="">
+    <head>
+        <title>collatz vyaz</title>
+        <script src="../node_modules/p5/lib/p5.js"></script>
+        <script src="../node_modules/p5.js-svg/dist/p5.svg.js"></script>
+        <script type="module" src="../ui/index.js"></script>
+        <script type="module">
+            import { getTree, getGraph, getCollatzSequence } from '../common/collatz.js';
+            import { Curve } from '../common/curve.js';
+            import { SketchDriver } from '../common/sketch-driver.js';
+            // Hand-placed letters from the old collatz-vyaz page. Not drawn here: their left/top
+            // were offsets from the previous letter, not nudges from a place in a centred row.
+            // import artwork from './vyaz-artwork-1.json' with { type: 'json' };
+            window.P5 = p5;
+
+            // A letter's height in rows is its longest sequence: every tree starts at 1.
+            const letterRows = (from, to) => {
+                let rows = 0;
+                for (let number = from; number <= to; number++) {
+                    rows = Math.max(rows, getCollatzSequence(number, 2, 1).length);
+                }
+                return rows;
+            };
+
+            // `edits` holds manual tweaks per letter index, as JSON, on top of what the
+            // seed picks. `selected` is the letter being edited, or 'none'.
+            const horizontalSpacing = 20;
+            const verticalSpacing = 30;
+            const defaults = {
+                panel: 'true',
+                seed: Date.now(),
+                count: 15,
+                rows: { from: 60, to: 82 },
+                gap: 10,
+                selected: 'none',
+                edits: '',
+            };
+            const controls = {
+                seed: document.querySelector('#param-seed'),
+                count: document.querySelector('#param-count'),
+                rows: document.querySelector('#param-rows'),
+                gap: document.querySelector('#param-gap'),
+                selected: document.querySelector('#param-selected'),
+            };
+            const letterControls = {
+                fieldset: document.querySelector('#letter-fieldset'),
+                range: document.querySelector('#letter-range'),
+                flip: document.querySelector('#letter-flip'),
+                nudge: document.querySelector('#letter-nudge'),
+            };
+            const driver = new SketchDriver(defaults, controls, (values) => sketch.rerender(values));
+
+            if (!['true', 'false', 'fixed'].includes(driver.values.panel)) {
+                driver.values.panel = 'true';
+            }
+            // The panel is display:none in the markup so it cannot flash before this runs.
+            const panel = document.querySelector('control-panel');
+            panel.style.display = driver.values.panel === 'false' ? 'none' : '';
+            panel.toggleAttribute('fixed', driver.values.panel === 'fixed');
+
+            const readEdits = () => {
+                try {
+                    return JSON.parse(driver.values.edits || '{}');
+                } catch {
+                    return {};
+                }
+            };
+            const writeEdit = (patch, index = driver.values.selected) => {
+                const edits = readEdits();
+                edits[index] = { ...edits[index], ...patch };
+                driver.values.edits = JSON.stringify(edits);
+            };
+            // A new seed picks new letters, so tweaks made to the old ones no longer apply.
+            driver.subscribe('seed', () => {
+                driver.values.edits = '';
+            });
+
+            letterControls.range.addEventListener('change', (event) =>
+                writeEdit({ from: event.detail.from, to: event.detail.to }),
+            );
+            letterControls.flip.addEventListener('change', (event) => writeEdit({ flip: event.detail.checked }));
+            letterControls.nudge.addEventListener('change', (event) =>
+                writeEdit({ left: event.detail.x, top: event.detail.y }),
+            );
+
+            // Everything back to defaults except the seed, so the same letters come back untouched.
+            document.querySelector('#reset-button').addEventListener('click', () => {
+                const { seed, ...rest } = defaults;
+                Object.assign(driver.values, rest);
+            });
+
+            let currentLetters = [];
+            document.querySelector('#copy-letters-button').addEventListener('click', () => {
+                const letters = currentLetters.map(({ from, to, flip, left, top }) => ({ from, to, flip, left, top }));
+                navigator.clipboard.writeText(JSON.stringify(letters, null, 4)).catch((error) => console.warn(error));
+            });
+
+            const sketch = (function initialize(p5, root, defaults = {}) {
+                const api = { remove: () => {}, rerender: () => {}, save: () => {} };
+                new p5((p5) => {
+                    const canvasSize = { width: window.innerWidth, height: window.innerHeight * 1.45 };
+                    // Saved without the selection colour.
+                    // The last values drawn, for a drag and for Save.
+                    let current = defaults;
+                    api.remove = () => p5.remove();
+                    api.rerender = (next) => {
+                        current = next;
+                        p5.draw(next);
+                    };
+                    api.save = (name) => {
+                        p5.draw(current, false);
+                        p5.save(name);
+                        p5.draw(current);
+                    };
+
+                    // Hit boxes from the last draw, for picking a letter under the pointer.
+                    let letterBounds = [];
+                    const main = document.querySelector('main');
+                    const letterAt = (event) => {
+                        const rect = main.getBoundingClientRect();
+                        const x = event.clientX - rect.left;
+                        const y = event.clientY - rect.top;
+                        return letterBounds.findIndex(
+                            (box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom,
+                        );
+                    };
+
+                    // A drag redraws straight from here and writes the URL once, on release,
+                    // so it leaves one history entry rather than one per frame.
+                    let drag = null;
+                    main.addEventListener('pointerdown', (event) => {
+                        const index = letterAt(event);
+                        driver.values.selected = index === -1 ? 'none' : String(index);
+                        if (index === -1) {
+                            return;
+                        }
+                        event.preventDefault();
+                        main.setPointerCapture(event.pointerId);
+                        const { left, top } = currentLetters[index];
+                        drag = {
+                            index,
+                            startX: event.clientX,
+                            startY: event.clientY,
+                            originLeft: left,
+                            originTop: top,
+                            left,
+                            top,
+                            moved: false,
+                        };
+                        main.style.cursor = 'grabbing';
+                    });
+                    main.addEventListener('pointermove', (event) => {
+                        if (!drag) {
+                            main.style.cursor = letterAt(event) === -1 ? '' : 'grab';
+                            return;
+                        }
+                        drag.left = Math.round(drag.originLeft + event.clientX - drag.startX);
+                        drag.top = Math.round(drag.originTop + event.clientY - drag.startY);
+                        drag.moved = true;
+                        p5.draw(current);
+                    });
+                    const endDrag = (event) => {
+                        if (!drag) {
+                            return;
+                        }
+                        if (drag.moved) {
+                            writeEdit({ left: drag.left, top: drag.top }, String(drag.index));
+                        }
+                        drag = null;
+                        main.style.cursor = letterAt(event) === -1 ? '' : 'grab';
+                    };
+                    main.addEventListener('pointerup', endDrag);
+                    main.addEventListener('pointercancel', endDrag);
+
+                    p5.setup = () => {
+                        p5.createCanvas(canvasSize.width, canvasSize.height, p5.SVG);
+                        p5.noLoop();
+                        p5.noFill();
+                    };
+
+                    p5.draw = (values = defaults, highlight = true) => {
+                        const { seed, count, rows, gap } = values;
+                        const selected = Number(values.selected) < count ? values.selected : 'none';
+                        p5.randomSeed(seed);
+                        p5.background(255);
+
+                        // Pick seed ranges at random and keep the ones whose height lands in
+                        // the rows range, so the letters come out comparable. Ranges never
+                        // overlap, so no two letters share a seed. Every fit is collected and
+                        // the first `count` are drawn: a higher count only adds letters, and
+                        // the total is how many the Letters slider can go up to.
+                        const fits = [];
+                        const used = new Set();
+                        for (let attempt = 0; attempt < 10000; attempt++) {
+                            const from = Math.floor(p5.random(2, 500));
+                            const to = from + 3;
+                            let overlaps = false;
+                            for (let number = from; number <= to; number++) {
+                                if (used.has(number)) overlaps = true;
+                            }
+                            const height = letterRows(from, to);
+                            if (overlaps || height < rows.from || height > rows.to) {
+                                continue;
+                            }
+                            for (let number = from; number <= to; number++) {
+                                used.add(number);
+                            }
+                            fits.push({ from, to, flip: p5.random() < 0.5 });
+                        }
+                        const picked = fits.slice(0, count);
+                        // Manual tweaks go on top. left and top nudge one letter without
+                        // moving the ones after it.
+                        const edits = readEdits();
+                        const letters = picked.map((letter, index) => ({
+                            left: 0,
+                            top: 0,
+                            ...letter,
+                            ...edits[index],
+                        }));
+                        if (highlight && drag?.moved) {
+                            letters[drag.index] = { ...letters[drag.index], left: drag.left, top: drag.top };
+                        }
+
+                        const linesPerBranch = 20;
+                        const frequency = 0.5;
+                        const spread = (linesPerBranch / 2) * frequency;
+
+                        const shapes = letters.map(({ from, to, flip }) => {
+                            const tree = getTree(to, from);
+                            const graph = getGraph(tree, { horizontalSpacing, verticalSpacing });
+
+                            const ys = Object.keys(graph.rows)
+                                .map(Number)
+                                .sort((a, b) => a - b);
+                            const first = graph.rows[0][0];
+                            const lineCount = first.branches * linesPerBranch;
+                            const lines = [...new Array(lineCount)].fill(undefined).map(() => []);
+                            for (const y of ys) {
+                                const nodes = graph.rows[y];
+                                const layer = [...lines];
+                                for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex++) {
+                                    const { x, branches } = nodes[nodeIndex];
+                                    const size = branches * linesPerBranch;
+                                    const slice = layer.splice(0, size);
+                                    slice.forEach((line, index, lines) => {
+                                        const lineOffsetX = p5.map(index, 0, lines.length, -spread, spread);
+                                        const localX = x + lineOffsetX;
+                                        line.push({ x: flip ? graph.width - localX : localX, y });
+                                    });
+                                }
+                            }
+
+                            // Measure the letter by the lines themselves, strand spread included,
+                            // so the gap is the white space between neighbours.
+                            const xs = lines.flat().map(({ x }) => x);
+                            return { lines, minX: Math.min(...xs), maxX: Math.max(...xs), height: graph.height };
+                        });
+
+                        // The row is centred on the canvas; nudges move letters from there.
+                        const rowWidth =
+                            shapes.reduce((sum, { minX, maxX }) => sum + maxX - minX, 0) +
+                            gap * Math.max(0, shapes.length - 1);
+                        const bounds = [];
+                        let offsetX = (canvasSize.width - rowWidth) / 2;
+                        letters.forEach(({ left, top }, letterIndex) => {
+                            const { lines, minX, maxX, height } = shapes[letterIndex];
+                            const letterX = offsetX + left - minX;
+                            bounds.push({ left: letterX + minX, right: letterX + maxX, top, bottom: top + height });
+
+                            // Bake transforms into coordinates instead of using p5.translate/scale,
+                            // so the exported SVG is plain geometry that prints and plots reliably.
+                            p5.stroke(highlight && String(letterIndex) === selected ? '#0000ff' : '#ff0000');
+                            p5.strokeWeight(1);
+                            p5.noFill();
+                            for (const vertices of lines) {
+                                const curve = new Curve(
+                                    p5,
+                                    vertices.map(({ x, y }) => ({ x: letterX + x, y: top + y })),
+                                );
+                                curve.render();
+                            }
+                            offsetX += maxX - minX + gap;
+                        });
+
+                        if (!highlight) {
+                            return;
+                        }
+                        letterBounds = bounds;
+                        controls.count.setAttribute('max', Math.max(1, fits.length));
+                        if (fits.length && count > fits.length) {
+                            driver.values.count = fits.length;
+                        }
+                        currentLetters = letters;
+                        if (controls.selected.children.length !== letters.length + 1) {
+                            controls.selected.replaceChildren(
+                                new Option('Select letter...', 'none'),
+                                ...letters.map((_, index) => new Option(`Letter ${index + 1}`, String(index))),
+                            );
+                        }
+                        letterControls.fieldset.style.display = selected === 'none' ? 'none' : '';
+                        if (selected !== 'none') {
+                            const { from, to, flip, left, top } = letters[selected];
+                            letterControls.fieldset.setAttribute('label', `Letter ${Number(selected) + 1}`);
+                            // A track ten either side of the range, so a few numbers do not
+                            // shrink to one spot on a long track; it recentres after each change.
+                            letterControls.range.setAttribute('min', Math.max(2, from - 10));
+                            letterControls.range.setAttribute('max', to + 10);
+                            letterControls.range.setAttribute('from', from);
+                            letterControls.range.setAttribute('to', to);
+                            letterControls.flip.toggleAttribute('checked', flip);
+                            letterControls.nudge.setAttribute('x', left);
+                            letterControls.nudge.setAttribute('y', top);
+                        }
+                    };
+                }, root);
+                return api;
+            })(p5, document.querySelector('main'), driver.values);
+
+            // For saving from the console: sketch.save('name.svg').
+            window.sketch = sketch;
+        </script>
+    </head>
+    <body style="margin: 0; padding: 0; overflow: auto">
+        <main></main>
+        <control-theme>
+            <control-panel placement="right" heading="Collatz vyaz" style="display: none">
+                <compound-seed id="param-seed"></compound-seed>
+                <control-row>
+                    <compound-slider
+                        id="param-count"
+                        label="Letters"
+                        min="1"
+                        max="20"
+                        step="1"
+                        decimals="0"
+                    ></compound-slider>
+                    <compound-slider
+                        id="param-gap"
+                        label="Gap"
+                        min="-100"
+                        max="200"
+                        step="1"
+                        decimals="0"
+                    ></compound-slider>
+                </control-row>
+                <compound-range-slider
+                    id="param-rows"
+                    label="Height"
+                    help="Rows a letter may span, top to bottom"
+                    min="10"
+                    max="200"
+                    step="1"
+                    decimals="0"
+                ></compound-range-slider>
+                <help-text
+                    >Click a letter or pick it below to change its range, flip it or nudge it. Drag a letter to move
+                    it.</help-text
+                >
+                <labeled-select id="param-selected" label="Letter" stretch>
+                    <option value="none">Select letter...</option>
+                </labeled-select>
+                <control-fieldset id="letter-fieldset" style="display: none">
+                    <control-row style="--columns: 2 1">
+                        <compound-range-slider
+                            id="letter-range"
+                            label="Range"
+                            min="2"
+                            max="1000"
+                            step="1"
+                            decimals="0"
+                        ></compound-range-slider>
+                        <labeled-input
+                            label="Flip"
+                            direction="column"
+                            style="justify-content: flex-start; justify-self: end; padding-top: 0.17em"
+                        >
+                            <control-toggle id="letter-flip"></control-toggle>
+                        </labeled-input>
+                    </control-row>
+                    <labeled-input label="Nudge">
+                        <coordinate-input
+                            id="letter-nudge"
+                            min="-5000"
+                            max="5000"
+                            step="1"
+                            decimals="0"
+                        ></coordinate-input>
+                    </labeled-input>
+                </control-fieldset>
+
+                <control-row>
+                    <acknowledge-button id="copy-letters-button" stretch variant="outline"
+                        >Copy letters<span slot="confirm">Copied</span></acknowledge-button
+                    >
+                    <control-button id="reset-button" stretch variant="outline">Reset</control-button>
+                </control-row>
+                <apply-button stretch disabled variant="transparent">Changes applied live</apply-button>
+            </control-panel>
+        </control-theme>
+    </body>
+</html>
