@@ -5,7 +5,9 @@ const collatz = (number, roundness = 2) => {
 export const getCollatzSequence = (from = 100, to = 2, roundness = 2) => {
     const sequence = [];
     let hardLimit = 0;
-    for (let number = from; number >= to && hardLimit < 1000; number = collatz(number, roundness)) {
+    // 1 is pushed below; stopping at 1 itself would go round 1, 4, 2, 1 to the hard limit.
+    const stop = Math.max(to, 2);
+    for (let number = from; number >= stop && hardLimit < 1000; number = collatz(number, roundness)) {
         hardLimit++;
         sequence.push(number);
     }
@@ -85,7 +87,9 @@ export function getForks(numbers, roundness = 1, root = 1, count = 3, by = 'spli
         .map(({ value }) => value);
 }
 
-// Lay out the nested tree, returning pixel positions and edges
+// Lay out the nested tree, returning pixel positions and edges.
+// Each row lists its nodes smallest number first, which is not always left to right.
+// A node's `column` is the number of branch ends to its left.
 export function getGraph(tree, { horizontalSpacing, verticalSpacing }) {
     const positions = {};
     const edges = [];
@@ -125,6 +129,7 @@ export function getGraph(tree, { horizontalSpacing, verticalSpacing }) {
                 value: branch[i],
                 depth,
                 branches,
+                column: leftEdge,
                 x,
                 y: (startRow + i) * verticalSpacing,
             };

@@ -20,7 +20,7 @@
             window.P5 = p5;
 
             const base = {
-                oddAngle: 13.5,
+                oddAngle: -13.5,
                 evenAngle: 28.5,
                 step: 6,
                 roundness: 2,
@@ -41,20 +41,28 @@
                 veins: 'false',
                 // Perlin noise picks each turn instead of the sequence, as in metal-sponge.
                 noise: 'false',
-                seed: 1,
+                seed: Date.now(),
                 sampleSize: 2000,
+                // Hex, for embedding: an article shows the presets in black. No control.
+                stroke: 'ff0000',
             };
 
             const presets = {
-                default: base,
+                default: {
+                    ...base,
+                    oddAngle: -26.2,
+                    evenAngle: 18.7,
+                    roundness: 1,
+                    origin: { x: 0.4, y: 0.33 },
+                },
                 lips: {
                     ...base,
                     step: 1,
-                    oddAngle: 28.8,
+                    oddAngle: -28.8,
                     evenAngle: 14.2,
                     roundness: 1,
                     origin: { x: 0.66, y: 0.47 },
-                    range: { from: 2, to: 2000000 },
+                    range: { from: 1, to: 2000000 },
                     startAngle: 133,
                     coral: 'true',
                     seed: 1791192761782,
@@ -63,11 +71,11 @@
                 cardiovascular: {
                     ...base,
                     step: 1,
-                    oddAngle: 28.9,
+                    oddAngle: -28.9,
                     evenAngle: 19.4,
                     roundness: 1,
                     origin: { x: 0.32, y: 0.56 },
-                    range: { from: 2, to: 2000000 },
+                    range: { from: 1, to: 2000000 },
                     startAngle: 133,
                     coral: 'true',
                     veins: 'true',
@@ -77,11 +85,11 @@
                 nautilus: {
                     ...base,
                     step: 7,
-                    oddAngle: 28.9,
+                    oddAngle: -28.9,
                     evenAngle: 19.4,
                     roundness: 5,
                     origin: { x: 0.38, y: 0.32 },
-                    range: { from: 2, to: 2000000 },
+                    range: { from: 1, to: 2000000 },
                     startAngle: 133,
                     coral: 'true',
                     seed: 1791192761782,
@@ -89,34 +97,47 @@
                 },
                 pampas: {
                     ...base,
-                    oddAngle: 8.1,
+                    oddAngle: -8.1,
                     evenAngle: 4.8,
                     step: 1,
                     roundness: 1,
                     origin: { x: 0.11, y: 0.84 },
-                    range: { from: 2, to: 20000000000000 },
+                    range: { from: 1, to: 20000000000000 },
                     startAngle: 292,
                     coral: 'true',
                     seed: 1791192761782,
                     sampleSize: 790,
+                },
+                // Daniel Shiffman's Coding Train sketch: every number below 10000, a fixed
+                // step, and a 0.15 rad turn, one way for even and the other for odd. His first
+                // turn happens at 1, before any line, so the start is one turn off straight up.
+                shiffman: {
+                    ...base,
+                    oddAngle: -8.6,
+                    evenAngle: 8.6,
+                    step: 5,
+                    roundness: 2,
+                    origin: { x: 0.5, y: 0.6 },
+                    range: { from: 1, to: 10000 },
+                    startAngle: 261,
                 },
                 // From metal-sponge, with its angles and steps, and its iterations as the top
                 // of the range. There noise picks each turn; here the real sequences do, so
                 // these only resemble the originals.
                 sponge: {
                     ...base,
-                    oddAngle: 67.5,
+                    oddAngle: -67.5,
                     evenAngle: 51.3,
                     step: 10,
-                    range: { from: 2, to: 7500 },
+                    range: { from: 1, to: 7500 },
                     origin: { x: 0.5, y: 0.5 },
                 },
                 mesh: {
                     ...base,
-                    oddAngle: 90,
+                    oddAngle: -90,
                     evenAngle: 90,
                     step: 25,
-                    range: { from: 2, to: 3500 },
+                    range: { from: 1, to: 3500 },
                     origin: { x: 0.5, y: 0.5 },
                 },
                 clip: {
@@ -124,37 +145,28 @@
                     oddAngle: 0,
                     evenAngle: 135,
                     step: 60,
-                    range: { from: 2, to: 100 },
+                    range: { from: 1, to: 100 },
                     origin: { x: 0.35, y: 0.35 },
                 },
                 thistle: {
                     ...base,
-                    oddAngle: 16,
+                    oddAngle: -16,
                     evenAngle: 155,
                     step: 15,
-                    range: { from: 2, to: 4500 },
+                    range: { from: 1, to: 4500 },
                     origin: { x: 0.5, y: 0.5 },
                 },
-                bagel: {
+                coil: {
                     ...base,
-                    oddAngle: 30,
-                    evenAngle: 327,
+                    oddAngle: -30,
+                    evenAngle: -33,
                     step: 78,
-                    range: { from: 2, to: 1200 },
+                    range: { from: 1, to: 1200 },
                     origin: { x: 0.5, y: 0.5 },
-                },
-                metalSponge: {
-                    ...base,
-                    oddAngle: 67.5,
-                    evenAngle: 51.3,
-                    step: 10,
-                    range: { from: 2, to: 228 },
-                    origin: { x: 0.5, y: 0.5 },
-                    noise: 'true',
                 },
             };
             const named = new URLSearchParams(window.location.search).get('preset');
-            const defaults = { preset: 'default', panel: 'true', ...(presets[named] ?? presets.default) };
+            const defaults = { preset: 'pampas', panel: 'true', ...(presets[named] ?? presets.pampas) };
 
             const controls = {
                 preset: document.querySelector('#param-preset'),
@@ -181,13 +193,15 @@
             // show its new state first.
             const driver = new SketchDriver(defaults, controls, (values) => setTimeout(() => sketch.rerender(values)));
 
-            if (!['true', 'false', 'fixed'].includes(driver.values.panel)) {
+            if (!['true', 'false', 'fixed', 'collapsed'].includes(driver.values.panel)) {
                 driver.values.panel = 'true';
             }
             // The panel is display:none in the markup so it cannot flash before this runs.
             const panel = document.querySelector('control-panel');
             panel.style.display = driver.values.panel === 'false' ? 'none' : '';
             panel.toggleAttribute('fixed', driver.values.panel === 'fixed');
+            // For embeds that offer the panel without covering the sketch.
+            panel.toggleAttribute('collapsed', driver.values.panel === 'collapsed');
             driver.subscribe('preset', (name) => driver.setDefaults(presets[name]));
             controls.resetButton.addEventListener('click', () =>
                 Object.assign(driver.values, presets[driver.values.preset]),
@@ -236,6 +250,7 @@
                     const top = Math.min(base.range.to, rangeLimit());
                     driver.values.range = { from: Math.min(from, top), to: top };
                 }
+                controls.range.setAttribute('limit', rangeLimit());
                 syncRangeTrack(driver.values.range);
             };
             // The track runs up to twice the top, so a small range is not squeezed into the
@@ -247,6 +262,9 @@
             driver.subscribe('coral', syncRangeLimit);
             driver.subscribe('noise', syncRangeLimit);
             driver.subscribe('range', syncRangeTrack);
+
+            const panelRight = () =>
+                panel.style.display === 'none' || panel.collapsed ? 0 : panel.getBoundingClientRect().right;
 
             const sketch = (function initialize(p5, root, defaults = {}) {
                 const api = { remove: () => {}, rerender: () => {}, save: () => {} };
@@ -310,9 +328,15 @@
                         const growth = getGrowth(p5Instance, {
                             from: range.to,
                             to: range.from,
-                            origin: { x: canvasSize.width * origin.x, y: canvasSize.height * origin.y },
+                            // An open panel covers the left, so the origin is placed in the area right of it.
+                            origin: {
+                                x: panelRight() + (canvasSize.width - panelRight()) * origin.x,
+                                y: canvasSize.height * origin.y,
+                            },
                             initialAngle: p5.radians(startAngle),
-                            oddAngle: p5.radians(oddAngle),
+                            // getCurve subtracts the odd angle; here both add, so each angle
+                            // is the turn itself, and its sign picks the direction.
+                            oddAngle: -p5.radians(oddAngle),
                             evenAngle: p5.radians(evenAngle),
                             // Coral lengths are tiny in pixels, hence the factor of 20 on step.
                             step: coral ? (index, number) => (number / (1 + number ** 1.2)) * step * 20 : () => step,
@@ -330,9 +354,15 @@
                         const ends = growth.map((curve) => curve[curve.length - 1].x);
                         const middle = (Math.min(...ends) + Math.max(...ends)) / 2;
                         const isVein = (curve) => veins === 'true' && curve[curve.length - 1].x < middle;
+                        // Curves share their start, so ink goes with total vertices; 100 at the default preset's ~50000.
+                        const vertices = growth.reduce((sum, curve) => sum + curve.length, 0);
+                        const alpha = p5Instance.constrain(100 * Math.sqrt(50000 / vertices), 10, 255);
                         const layers = [
-                            { color: [0, 0, 255, 100], curves: growth.filter(isVein) },
-                            { color: [255, 0, 0, 100], curves: growth.filter((curve) => !isVein(curve)) },
+                            { color: [0, 0, 255, alpha], curves: growth.filter(isVein) },
+                            {
+                                color: [...p5Instance.color(`#${values.stroke}`).levels.slice(0, 3), alpha],
+                                curves: growth.filter((curve) => !isVein(curve)),
+                            },
                         ];
                         layers.forEach(({ color, curves }) => {
                             p5.stroke(...color);
@@ -352,6 +382,11 @@
                 return api;
             })(p5, document.querySelector('main'), driver.values);
 
+            // Opening or collapsing the panel moves the free area, so the origin moves with it.
+            new MutationObserver(() => sketch.rerender({ ...driver.values })).observe(panel, {
+                attributeFilter: ['collapsed'],
+            });
+
             controls.saveButton.addEventListener('click', () =>
                 sketch.save(`collatz-${driver.values.range.from}-${driver.values.range.to}-${driver.values.step}.svg`),
             );
@@ -361,26 +396,26 @@
     <body>
         <main></main>
         <control-theme>
-            <control-panel placement="right" heading="Collatz" style="display: none">
+            <control-panel placement="left" heading="Collatz" style="display: none">
                 <labeled-select id="param-preset" label="Preset" stretch>
                     <option value="default">Default</option>
                     <option value="lips">Lips</option>
                     <option value="cardiovascular">Cardiovascular</option>
                     <option value="nautilus">Nautilus</option>
                     <option value="pampas">Pampas</option>
+                    <option value="shiffman">Shiffman</option>
                     <option value="sponge">Sponge</option>
                     <option value="mesh">Mesh</option>
                     <option value="clip">Paper clip</option>
                     <option value="thistle">Thistle</option>
-                    <option value="bagel">Bagel</option>
-                    <option value="metalSponge">Metal sponge</option>
+                    <option value="coil">Coil</option>
                 </labeled-select>
                 <compound-range-slider
                     id="param-range"
                     label="Sequence"
                     input-cols="3,14"
                     help="Lines end below the first and start below the second"
-                    min="2"
+                    min="1"
                     max="100000"
                     step="1"
                     decimals="0"
@@ -390,16 +425,16 @@
                         id="param-oddAngle"
                         label="Odd angle"
                         style="--fill: red"
-                        min="0"
-                        max="360"
+                        min="-180"
+                        max="180"
                         step="0.1"
                         decimals="1"
                     ></compound-angle-slider>
                     <compound-angle-slider
                         id="param-evenAngle"
                         label="Even angle"
-                        min="0"
-                        max="360"
+                        min="-180"
+                        max="180"
                         step="0.1"
                         decimals="1"
                     ></compound-angle-slider>

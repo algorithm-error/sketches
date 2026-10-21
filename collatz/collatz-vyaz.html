@@ -35,6 +35,11 @@
                 gap: 10,
                 selected: 'none',
                 edits: '',
+                // Numbers at the tree's nodes, on top of the lines. A string for its toggle.
+                numbers: 'false',
+                // On, each node takes the next free strands in number order, which crosses them at
+                // forks and shifts them where a branch ends. Off, it takes its own column's strands.
+                error: 'true',
             };
             const controls = {
                 seed: document.querySelector('#param-seed'),
@@ -75,6 +80,18 @@
             driver.subscribe('seed', () => {
                 driver.values.edits = '';
             });
+            const numbersToggle = document.querySelector('#param-numbers');
+            numbersToggle.toggleAttribute('checked', driver.values.numbers === 'true');
+            numbersToggle.addEventListener('change', (event) => {
+                driver.values.numbers = String(event.detail.checked);
+            });
+            driver.subscribe('numbers', (value) => numbersToggle.toggleAttribute('checked', value === 'true'));
+            const errorToggle = document.querySelector('#param-error');
+            errorToggle.toggleAttribute('checked', driver.values.error === 'true');
+            errorToggle.addEventListener('change', (event) => {
+                driver.values.error = String(event.detail.checked);
+            });
+            driver.subscribe('error', (value) => errorToggle.toggleAttribute('checked', value === 'true'));
 
             letterControls.range.addEventListener('change', (event) =>
                 writeEdit({ from: event.detail.from, to: event.detail.to }),
@@ -240,9 +257,12 @@
                                 const nodes = graph.rows[y];
                                 const layer = [...lines];
                                 for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex++) {
-                                    const { x, branches } = nodes[nodeIndex];
+                                    const { x, branches, column } = nodes[nodeIndex];
                                     const size = branches * linesPerBranch;
-                                    const slice = layer.splice(0, size);
+                                    const slice =
+                                        values.error === 'true'
+                                            ? layer.splice(0, size)
+                                            : lines.slice(column * linesPerBranch, column * linesPerBranch + size);
                                     slice.forEach((line, index, lines) => {
                                         const lineOffsetX = p5.map(index, 0, lines.length, -spread, spread);
                                         const localX = x + lineOffsetX;
@@ -254,7 +274,12 @@
                             // Measure the letter by the lines themselves, strand spread included,
                             // so the gap is the white space between neighbours.
                             const xs = lines.flat().map(({ x }) => x);
-                            return { lines, minX: Math.min(...xs), maxX: Math.max(...xs), height: graph.height };
+                            const nodes = Object.values(graph.positions).map(({ value, x, y }) => ({
+                                value,
+                                x: flip ? graph.width - x : x,
+                                y,
+                            }));
+                            return { lines, nodes, minX: Math.min(...xs), maxX: Math.max(...xs), height: graph.height };
                         });
 
                         // The row is centred on the canvas; nudges move letters from there.
@@ -263,8 +288,8 @@
                             gap * Math.max(0, shapes.length - 1);
                         const bounds = [];
                         let offsetX = (canvasSize.width - rowWidth) / 2;
-                        letters.forEach(({ left, top }, letterIndex) => {
-                            const { lines, minX, maxX, height } = shapes[letterIndex];
+                        letters.forEach(({ left, top, from, to }, letterIndex) => {
+                            const { lines, nodes, minX, maxX, height } = shapes[letterIndex];
                             const letterX = offsetX + left - minX;
                             bounds.push({ left: letterX + minX, right: letterX + maxX, top, bottom: top + height });
 
@@ -279,6 +304,19 @@
                                     vertices.map(({ x, y }) => ({ x: letterX + x, y: top + y })),
                                 );
                                 curve.render();
+                            }
+                            if (values.numbers === 'true') {
+                                p5.textFont('monospace');
+                                p5.textSize(9);
+                                p5.textAlign(p5.CENTER, p5.CENTER);
+                                p5.noStroke();
+                                nodes.forEach(({ value, x, y }) => {
+                                    const width = p5.textWidth(value) + 2;
+                                    p5.fill(255);
+                                    p5.rect(letterX + x - width / 2, top + y - 6, width, 12);
+                                    p5.fill(value >= from && value <= to ? '#ff0000' : 120);
+                                    p5.text(value, letterX + x, top + y);
+                                });
                             }
                             offsetX += maxX - minX + gap;
                         });
@@ -304,7 +342,7 @@
                             letterControls.fieldset.setAttribute('label', `Letter ${Number(selected) + 1}`);
                             // A track ten either side of the range, so a few numbers do not
                             // shrink to one spot on a long track; it recentres after each change.
-                            letterControls.range.setAttribute('min', Math.max(2, from - 10));
+                            letterControls.range.setAttribute('min', Math.max(1, from - 10));
                             letterControls.range.setAttribute('max', to + 10);
                             letterControls.range.setAttribute('from', from);
                             letterControls.range.setAttribute('to', to);
@@ -324,7 +362,7 @@
     <body style="margin: 0; padding: 0; overflow: auto">
         <main></main>
         <control-theme>
-            <control-panel placement="right" heading="Collatz vyaz" style="display: none">
+            <control-panel placement="left" heading="Collatz vyaz" style="display: none">
                 <compound-seed id="param-seed"></compound-seed>
                 <control-row>
                     <compound-slider
@@ -353,6 +391,14 @@
                     step="1"
                     decimals="0"
                 ></compound-range-slider>
+                <control-row>
+                    <labeled-input label="Numbers">
+                        <control-toggle id="param-numbers"></control-toggle>
+                    </labeled-input>
+                    <labeled-input label="Error">
+                        <control-toggle id="param-error"></control-toggle>
+                    </labeled-input>
+                </control-row>
                 <help-text
                     >Click a letter or pick it below to change its range, flip it or nudge it. Drag a letter to move
                     it.</help-text
@@ -365,7 +411,7 @@
                         <compound-range-slider
                             id="letter-range"
                             label="Range"
-                            min="2"
+                            min="1"
                             max="1000"
                             step="1"
                             decimals="0"

@@ -25,13 +25,13 @@
             const defaults = {
                 panel: 'true',
                 range: { from: 4430, to: 8850 },
-                trim: { from: 42, to: 177 },
+                slice: { from: 42, to: 177 },
                 horizontalSpacing: 3,
                 verticalSpacing: 6,
             };
             const controls = {
                 range: document.querySelector('#param-range'),
-                trim: document.querySelector('#param-trim'),
+                slice: document.querySelector('#param-slice'),
                 horizontalSpacing: document.querySelector('#param-horizontalSpacing'),
                 verticalSpacing: document.querySelector('#param-verticalSpacing'),
                 saveButton: document.querySelector('#save-button'),
@@ -48,19 +48,19 @@
             panel.toggleAttribute('fixed', driver.values.panel === 'fixed');
             controls.resetButton.addEventListener('click', () => Object.assign(driver.values, defaults));
 
-            // The trim track spans the tree's depth, so it follows the range. A top
+            // The slice track spans the tree's depth, so it follows the range. A top
             // handle sitting at the end stays at the end when the depth changes.
-            let trimMax = treeDepth(driver.values.range);
-            const syncTrimWindow = (range) => {
+            let sliceMax = treeDepth(driver.values.range);
+            const syncSliceWindow = (range) => {
                 const depth = treeDepth(range);
-                const { from, to } = driver.values.trim;
-                const nextTo = to >= trimMax || to > depth ? depth : to;
-                trimMax = depth;
-                controls.trim.setAttribute('max', depth);
-                driver.values.trim = { from: Math.min(from, depth - 1), to: nextTo };
+                const { from, to } = driver.values.slice;
+                const nextTo = to >= sliceMax || to > depth ? depth : to;
+                sliceMax = depth;
+                controls.slice.setAttribute('max', depth);
+                driver.values.slice = { from: Math.min(from, depth - 1), to: nextTo };
             };
-            syncTrimWindow(driver.values.range);
-            driver.subscribe('range', syncTrimWindow);
+            syncSliceWindow(driver.values.range);
+            driver.subscribe('range', syncSliceWindow);
 
             const sketch = (function initialize(p5, root, defaults = {}) {
                 const api = { remove: () => {}, rerender: () => {}, save: () => {} };
@@ -96,7 +96,7 @@
 
                     const p5Instance = p5;
                     p5.draw = (values = defaults, p5 = p5Instance) => {
-                        const { range, trim, horizontalSpacing, verticalSpacing } = values;
+                        const { range, slice, horizontalSpacing, verticalSpacing } = values;
                         // One polyline per leaf branch, running from 1 at the top down the tree.
                         const tree = getTree(range.to, range.from);
                         const graph = getGraph(tree, { horizontalSpacing, verticalSpacing });
@@ -113,8 +113,8 @@
                             const layer = [...lines];
                             for (const { x, branches } of nodes) {
                                 const size = branches * linesPerBranch;
-                                const slice = layer.splice(0, size);
-                                slice.forEach((line, index, lines) => {
+                                const share = layer.splice(0, size);
+                                share.forEach((line, index, lines) => {
                                     const offsetX = p5Instance.map(
                                         index,
                                         0,
@@ -127,15 +127,15 @@
                             }
                         }
                         // Vertices run from the root downwards, so dropping the first few
-                        // trims the top and capping the length trims the bottom. The rows
+                        // cuts the top and capping the length cuts the bottom. The rows
                         // left move up to start at the top of the canvas.
-                        const top = trim.from * verticalSpacing;
-                        const trimmed = lines
+                        const top = slice.from * verticalSpacing;
+                        const sliced = lines
                             .map((vertices) =>
-                                vertices.slice(trim.from, trim.to).map(({ x, y }) => ({ x, y: y - top })),
+                                vertices.slice(slice.from, slice.to).map(({ x, y }) => ({ x, y: y - top })),
                             )
                             .filter((vertices) => vertices.length >= 2);
-                        const bottom = Math.max(0, ...trimmed.map((vertices) => vertices[vertices.length - 1].y));
+                        const bottom = Math.max(0, ...sliced.map((vertices) => vertices[vertices.length - 1].y));
                         const width = Math.min(graph.width, right) + padding * 2;
                         const height = bottom + padding * 2;
                         if (p5 === p5Instance && (width !== p5.width || height !== p5.height)) {
@@ -150,7 +150,7 @@
                         p5.noFill();
                         // A line breaks at every steep segment, so only the flat ones are drawn:
                         // those moving at least three times further across than down.
-                        for (const vertices of trimmed) {
+                        for (const vertices of sliced) {
                             let run = [vertices[0]];
                             for (let index = 1; index <= vertices.length; index++) {
                                 const vertex = vertices[index];
@@ -199,15 +199,15 @@
                         id="param-range"
                         label="Sequence"
                         help="Lowest and highest number in the tree"
-                        min="2"
+                        min="1"
                         max="9000"
                         step="1"
                         decimals="0"
                     ></compound-range-slider>
 
                     <compound-range-slider
-                        id="param-trim"
-                        label="Trim"
+                        id="param-slice"
+                        label="Slice"
                         help="Vertices kept per line, counted down from the top"
                         min="0"
                         step="1"

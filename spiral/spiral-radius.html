@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>spiral with variable radius</title>
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+        </style>
+        <script src="../node_modules/p5/lib/p5.js"></script>
+        <script src="../node_modules/p5.js-svg/dist/p5.svg.js"></script>
+        <script type="module" src="../ui/index.js"></script>
+        <script type="module">
+            import { Path } from '../common/path.js';
+            import { Spiral } from '../common/spiral.js';
+            import { SketchDriver } from '../common/sketch-driver.js';
+
+            window.P5 = p5;
+
+            const defaults = {
+                panel: 'true',
+                seed: Date.now(),
+                radius: { from: 25, to: 40 },
+                bulges: 1,
+                turns: 166,
+                step: 6,
+                frequency: 0.18,
+                noise: 0.6,
+            };
+
+            const controls = {
+                seed: document.querySelector('#param-seed'),
+                radius: document.querySelector('#param-radius'),
+                bulges: document.querySelector('#param-bulges'),
+                turns: document.querySelector('#param-turns'),
+                step: document.querySelector('#param-step'),
+                frequency: document.querySelector('#param-frequency'),
+                noise: document.querySelector('#param-noise'),
+                saveButton: document.querySelector('#save-button'),
+                resetButton: document.querySelector('#reset-button'),
+            };
+
+            const driver = new SketchDriver(defaults, controls, (values) => sketch.rerender(values));
+
+            if (!['true', 'false', 'fixed'].includes(driver.values.panel)) {
+                driver.values.panel = 'true';
+            }
+            // The panel is display:none in the markup so it cannot flash before this runs.
+            const panel = document.querySelector('control-panel');
+            panel.style.display = driver.values.panel === 'false' ? 'none' : '';
+            panel.toggleAttribute('fixed', driver.values.panel === 'fixed');
+            controls.resetButton.addEventListener('click', () => Object.assign(driver.values, defaults));
+
+            const sketch = (function initialize(p5, root, defaults = {}) {
+                const api = { remove: () => {}, rerender: () => {}, save: () => {} };
+                new p5((p5) => {
+                    // The last values drawn, for Save.
+                    let current = defaults;
+                    api.remove = () => p5.remove();
+                    api.rerender = (next) => {
+                        current = next;
+                        p5.draw(next);
+                    };
+                    api.save = (name) => {
+                        const buffer = p5.createGraphics(p5.width, p5.height, p5.SVG);
+                        p5.draw(current, buffer);
+                        const markup = new XMLSerializer().serializeToString(buffer._renderer.svg);
+                        buffer.remove();
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+                        link.download = name;
+                        link.click();
+                        URL.revokeObjectURL(link.href);
+                    };
+
+                    p5.setup = () => {
+                        p5.createCanvas(window.innerWidth, window.innerHeight);
+                        p5.noLoop();
+                    };
+
+                    const p5Instance = p5;
+                    p5.draw = (values = defaults, p5 = p5Instance) => {
+                        const { seed, radius, bulges, turns, step, frequency, noise } = values;
+                        p5Instance.noiseSeed(seed);
+                        p5.background(255);
+                        p5.noFill();
+
+                        const y = p5Instance.height / 2;
+                        const path = new Path(p5Instance, [
+                            { x: 0, y },
+                            { x: p5Instance.width, y },
+                        ]);
+
+                        // Thick at both ends, thin and thick in turn between.
+                        const radii = Array.from({ length: bulges * 2 + 1 }, (_, index) =>
+                            index % 2 ? radius.from : radius.to,
+                        );
+                        const spiral = new Spiral(p5Instance, {
+                            path,
+                            steps: turns,
+                            step,
+                            radius: radii,
+                            frequency,
+                            noiseMax: noise,
+                        });
+                        // The spiral ends wherever its noisy steps take it, so it is centred after it is made.
+                        const centers = spiral.centers;
+                        const shift = (p5Instance.width - centers[centers.length - 1].x) / 2;
+                        p5.push();
+                        p5.translate(shift, 0);
+                        p5.stroke(255, 0, 0);
+                        p5.beginShape();
+                        spiral.vertices.forEach(({ x, y }, index, curve) => {
+                            if (index === 0 || index === curve.length - 1) {
+                                p5.curveVertex(x, y);
+                            }
+                            p5.curveVertex(x, y);
+                        });
+                        p5.endShape();
+                        p5.pop();
+                    };
+                }, root);
+                return api;
+            })(p5, document.querySelector('main'), driver.values);
+
+            controls.saveButton.addEventListener('click', () => sketch.save(`spiral-${driver.values.seed}.svg`));
+        </script>
+    </head>
+
+    <body>
+        <main></main>
+        <control-theme>
+            <control-panel placement="left" heading="Spiral" style="display: none">
+                <compound-seed id="param-seed"></compound-seed>
+                <compound-range-slider
+                    id="param-radius"
+                    label="Radius"
+                    help="Thinnest and thickest, before noise adds up to double"
+                    min="1"
+                    max="100"
+                    step="1"
+                    decimals="0"
+                ></compound-range-slider>
+                <compound-slider
+                    id="param-bulges"
+                    label="Bulges"
+                    help="Thin parts between the thick ends"
+                    min="1"
+                    max="10"
+                    step="1"
+                    decimals="0"
+                ></compound-slider>
+                <compound-slider
+                    id="param-turns"
+                    label="Turns"
+                    min="1"
+                    max="300"
+                    step="1"
+                    decimals="0"
+                ></compound-slider>
+                <compound-slider
+                    id="param-step"
+                    label="Step"
+                    help="Distance between turns, before noise"
+                    min="1"
+                    max="50"
+                    step="0.5"
+                    decimals="1"
+                ></compound-slider>
+                <compound-slider
+                    id="param-frequency"
+                    label="Frequency"
+                    help="Angle between vertices, radians"
+                    min="0.05"
+                    max="3"
+                    step="0.01"
+                    decimals="2"
+                ></compound-slider>
+                <compound-slider
+                    id="param-noise"
+                    label="Noise"
+                    help="How much the radius wobbles within a turn"
+                    min="0"
+                    max="10"
+                    step="0.1"
+                    decimals="1"
+                ></compound-slider>
+                <control-row>
+                    <control-button id="save-button" stretch variant="accent">Save SVG</control-button>
+                    <control-button id="reset-button" stretch variant="outline">Reset</control-button>
+                </control-row>
+                <apply-button stretch disabled variant="transparent">Changes applied live</apply-button>
+            </control-panel>
+        </control-theme>
+    </body>
+</html>

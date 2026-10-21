@@ -63,6 +63,7 @@ export class CompoundRangeSlider extends HTMLElement {
             'help',
             'min',
             'max',
+            'limit',
             'step',
             'from',
             'to',
@@ -149,6 +150,10 @@ export class CompoundRangeSlider extends HTMLElement {
             });
             el.toggleAttribute('disabled', this.hasAttribute('disabled'));
         });
+        // `limit` caps the typed values when the track's `max` is shorter than the full range.
+        if (this.hasAttribute('limit')) {
+            [this.fromInput, this.toInput].forEach((el) => el.setAttribute('max', this.getAttribute('limit')));
+        }
         if (this.hasAttribute('size')) {
             [this.fromInput, this.toInput].forEach((el) => el.setAttribute('size', this.getAttribute('size')));
         }

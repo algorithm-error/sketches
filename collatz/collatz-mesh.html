@@ -20,16 +20,17 @@
 
             window.P5 = p5;
 
-            // Vertices in the longest line for a range: what the trim can go up to.
-            const longestLine = ({ from, to }) => {
+            // Vertices in the longest line for a range: what the slice can go up to.
+            const longestLine = ({ from, to }, roundness) => {
                 let longest = 2;
                 for (let seed = 2; seed < to; seed++) {
-                    longest = Math.max(longest, getCollatzSequence(seed, from).length);
+                    longest = Math.max(longest, getCollatzSequence(seed, from, roundness).length);
                 }
                 return longest;
             };
 
-            const defaultRange = { from: 2, to: 500 };
+            const defaultRange = { from: 1, to: 500 };
+            const defaultRoundness = 2;
             const defaults = {
                 panel: 'true',
                 oddAngle: 40,
@@ -41,7 +42,9 @@
                 origin: { x: 0.95, y: 0.5 },
                 // `from` is where sequences stop, `to` the highest number they start from.
                 range: defaultRange,
-                trim: { from: 0, to: longestLine(defaultRange) },
+                slice: { from: 0, to: longestLine(defaultRange, defaultRoundness) },
+                // 1 is 3n+1, 2 halves it to (3n+1)/2. It has no control.
+                roundness: defaultRoundness,
                 // A string, as the URL carries it. It has no control.
                 optimized: 'true',
                 // Chain meshes down the canvas: each starts where the last one's longest line
@@ -57,7 +60,7 @@
                 meshAngle: document.querySelector('#param-meshAngle'),
                 origin: document.querySelector('#param-origin'),
                 range: document.querySelector('#param-range'),
-                trim: document.querySelector('#param-trim'),
+                slice: document.querySelector('#param-slice'),
                 seed: document.querySelector('#param-seed'),
                 saveButton: document.querySelector('#save-button'),
             };
@@ -71,7 +74,7 @@
             panel.style.display = driver.values.panel === 'false' ? 'none' : '';
             panel.toggleAttribute('fixed', driver.values.panel === 'fixed');
 
-            // The angle, origin and trim controls are off in Sierra mode.
+            // The angle, origin and slice controls are off in Sierra mode.
             const sierraToggle = document.querySelector('#param-sierra');
             const syncSierra = (value) => {
                 sierraToggle.toggleAttribute('checked', value === 'true');
@@ -80,7 +83,7 @@
                     controls.evenAngle,
                     controls.meshAngle,
                     controls.origin,
-                    controls.trim,
+                    controls.slice,
                     ...document.querySelectorAll('.sierra-off'),
                 ].forEach((control) => control.toggleAttribute('disabled', value === 'true'));
             };
@@ -97,26 +100,26 @@
             const rangeSpan = 2000;
             const syncRangeWindow = ({ from, to }) => {
                 const slack = Math.max(0, (rangeSpan - (to - from)) / 2);
-                const start = Math.max(2, Math.round(from - slack));
+                const start = Math.max(1, Math.round(from - slack));
                 controls.range.setAttribute('min', start);
                 controls.range.setAttribute('max', Math.max(start + rangeSpan, to));
             };
 
-            // The trim slider spans the longest line in the current range. A top
+            // The slice slider spans the longest line in the current range. A top
             // handle sitting at the end stays there when the range grows, so the
             // lines are not cut short; otherwise both handles are clamped to fit.
-            let trimMax = defaults.trim.to;
-            const syncTrimWindow = (range) => {
-                const longest = longestLine(range);
-                const trim = driver.values.trim;
-                const top = Math.min(trim.to >= trimMax ? longest : trim.to, longest);
-                trimMax = longest;
-                controls.trim.setAttribute('max', trimMax);
-                driver.values.trim = { from: Math.min(trim.from, top), to: top };
+            let sliceMax = defaults.slice.to;
+            const syncSliceWindow = (range) => {
+                const longest = longestLine(range, driver.values.roundness);
+                const slice = driver.values.slice;
+                const top = Math.min(slice.to >= sliceMax ? longest : slice.to, longest);
+                sliceMax = longest;
+                controls.slice.setAttribute('max', sliceMax);
+                driver.values.slice = { from: Math.min(slice.from, top), to: top };
             };
             const syncRange = (range) => {
                 syncRangeWindow(range);
-                syncTrimWindow(range);
+                syncSliceWindow(range);
             };
             syncRange(driver.values.range);
             driver.subscribe('range', syncRange);
@@ -137,14 +140,15 @@
                         meshAngle,
                         origin,
                         range,
-                        trim,
+                        slice,
+                        roundness,
                         optimized,
                         sierra,
                         seed,
                     }) => {
-                        // A top trim handle at the end of its track cuts nothing, so the longer
+                        // A top slice handle at the end of its track cuts nothing, so the longer
                         // lines of later pieces are kept whole.
-                        const top = trim.to >= trimMax ? Infinity : trim.to;
+                        const top = slice.to >= sliceMax ? Infinity : slice.to;
                         // The first piece is 2 up to range.to; each later one is a block of the same
                         // count at a random start in the 20 above.
                         const span = range.to - 2;
@@ -163,12 +167,13 @@
                                     oddAngle: p5.radians(oddAngle),
                                     evenAngle: p5.radians(evenAngle),
                                     step: step * 1.25 ** index,
+                                    roundness,
                                     optimized: optimized === 'true',
                                 })
                                     // A line's vertices run from the shared origin outwards, so
-                                    // dropping the first few trims it at the bottom and capping the
-                                    // length trims it at the top.
-                                    .map((vertices) => vertices.slice(trim.from, top))
+                                    // dropping the first few cuts it at the bottom and capping the
+                                    // length cuts it at the top.
+                                    .map((vertices) => vertices.slice(slice.from, top))
                                     .filter((vertices) => vertices.length >= 2)
                             );
                         };
@@ -218,7 +223,8 @@
                         meshAngle,
                         origin,
                         range,
-                        trim,
+                        slice,
+                        roundness,
                         optimized,
                     }) => `getMesh(p5, {
     from: ${range.to},
@@ -228,8 +234,9 @@
     oddAngle: p5.radians(${oddAngle}),
     evenAngle: p5.radians(${evenAngle}),
     step: ${step},
+    roundness: ${roundness},
     optimized: ${optimized},
-})${trim.from || trim.to < trimMax ? `\n    .map((vertices) => vertices.slice(${trim.from}, ${trim.to}))` : ''}`;
+})${slice.from || slice.to < sliceMax ? `\n    .map((vertices) => vertices.slice(${slice.from}, ${slice.to}))` : ''}`;
 
                     // The mesh itself: one array of {x, y} vertices per curve, rounded
                     // so the payload stays readable.
@@ -361,15 +368,15 @@
                     id="param-range"
                     label="Sequence range"
                     help="Where sequences stop, and the highest number they start from"
-                    min="2"
+                    min="1"
                     max="2000"
                     step="1"
                     decimals="0"
                 ></compound-range-slider>
 
                 <compound-range-slider
-                    id="param-trim"
-                    label="Trim"
+                    id="param-slice"
+                    label="Slice"
                     help="Vertices kept per line, counted up from the origin"
                     min="0"
                     max="200"

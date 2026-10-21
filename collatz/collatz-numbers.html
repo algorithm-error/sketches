@@ -19,26 +19,14 @@
 
             window.P5 = p5;
 
-            // Numbers in the longest sequence for a range, counted from the root: what the trim can go up to.
-            const longestLine = ({ from, to }, roundness, root) => {
-                let longest = 1;
-                for (let number = from; number <= to; number++) {
-                    const sequence = getCollatzSequence(number, 2, roundness);
-                    const start = sequence.indexOf(root);
-                    if (start !== -1) {
-                        longest = Math.max(longest, sequence.length - start);
-                    }
-                }
-                return longest;
-            };
-
             const defaults = {
                 panel: 'true',
                 view: 'graph',
-                range: { from: 32, to: 50 },
-                roundness: 2,
+                range: { from: 1, to: 50 },
+                roundness: 1,
                 root: 1,
-                trim: { from: 1, to: 70 },
+                // Grey runs longer than this many rows show their first and last number around a '…'. 0 shows all.
+                collapse: 5,
             };
 
             const controls = {
@@ -46,39 +34,37 @@
                 range: document.querySelector('#param-range'),
                 roundness: document.querySelector('#param-roundness'),
                 root: document.querySelector('#param-root'),
-                trim: document.querySelector('#param-trim'),
+                collapse: document.querySelector('#param-collapse'),
                 saveButton: document.querySelector('#save-button'),
                 resetButton: document.querySelector('#reset-button'),
             };
 
             const driver = new SketchDriver(defaults, controls, (values) => sketch.rerender(values));
 
-            if (!['true', 'false', 'fixed'].includes(driver.values.panel)) {
+            if (!['true', 'false', 'fixed', 'collapsed'].includes(driver.values.panel)) {
                 driver.values.panel = 'true';
             }
             // The panel is display:none in the markup so it cannot flash before this runs.
             const panel = document.querySelector('control-panel');
             panel.style.display = driver.values.panel === 'false' ? 'none' : '';
             panel.toggleAttribute('fixed', driver.values.panel === 'fixed');
+            // For embeds that offer the panel without covering the sketch.
+            panel.toggleAttribute('collapsed', driver.values.panel === 'collapsed');
             controls.resetButton.addEventListener('click', () => Object.assign(driver.values, defaults));
 
-            // The trim slider spans the longest sequence in the range. A top handle sitting
-            // at the end stays there when the range grows; otherwise both handles are clamped to fit.
-            let trimMax = longestLine(defaults.range, defaults.roundness, defaults.root);
-            const syncTrimWindow = () => {
-                const longest = longestLine(driver.values.range, driver.values.roundness, driver.values.root);
-                const trim = driver.values.trim;
-                const top = Math.min(trim.to >= trimMax ? longest : trim.to, longest);
-                trimMax = longest;
-                controls.trim.setAttribute('max', trimMax);
-                driver.values.trim = { from: Math.min(trim.from, top), to: top };
+            // 1 and the 19 forks with the most numbers above them. The current root stays listed
+            // so the select still shows it after the range changes.
+            const syncRoots = () => {
+                const { range, roundness, root } = driver.values;
+                const numbers = Array.from({ length: range.to - range.from + 1 }, (_, index) => range.from + index);
+                const roots = new Set([1, ...getForks(numbers, roundness, 1, 19, 'size'), Number(root)]);
+                controls.root.replaceChildren(
+                    ...[...roots].map((value) => new Option(Math.round(value * 10) / 10, value)),
+                );
             };
-            syncTrimWindow();
-            driver.subscribe('range', syncTrimWindow);
-            driver.subscribe('roundness', syncTrimWindow);
-            driver.subscribe('root', syncTrimWindow);
-
-            const rootControl = document.querySelector('#param-root');
+            syncRoots();
+            driver.subscribe('range', syncRoots);
+            driver.subscribe('roundness', syncRoots);
 
             const sketch = (function initialize(p5, root, defaults = {}) {
                 const api = { remove: () => {}, rerender: () => {}, save: () => {} };
@@ -109,29 +95,49 @@
 
                     const p5Instance = p5;
                     p5.draw = (values = defaults, p5 = p5Instance) => {
-                        const { view, range, roundness, root, trim } = values;
+                        const { view, range, roundness, collapse } = values;
+                        const root = Number(values.root);
                         const pad = Math.max(50, range.to - range.from);
-                        controls.range.setAttribute('min', Math.max(2, range.from - pad));
+                        controls.range.setAttribute('min', Math.max(1, range.from - pad));
                         controls.range.setAttribute('max', range.to + pad);
-
-                        const forks = getForks(
-                            Array.from({ length: range.to - range.from + 1 }, (_, index) => range.from + index),
-                            roundness,
-                            root,
-                        );
-                        rootControl.setAttribute(
-                            'label',
-                            forks.length
-                                ? `Root, e.g.: ${forks.map((fork) => Math.round(fork * 10) / 10).join(', ')}`
-                                : 'Root',
-                        );
 
                         // Every number gets a point and a row: its place in the sequence, 1 being row 1.
                         const points = new Map();
                         let edges = [];
                         if (view === 'graph') {
                             const verticalSpacing = 22;
-                            const graph = getGraph(getTree(range.to, range.from, roundness, root), {
+                            // Runs of numbers above the range, such as 27's climb to 9232, keep their ends.
+                            // The '…' stands in a row of its own, keyed by the number before it.
+                            const collapseRuns = (branch) => {
+                                const fork = Array.isArray(branch[branch.length - 1])
+                                    ? branch[branch.length - 1]
+                                    : undefined;
+                                const chain = fork ? branch.slice(0, -1) : branch;
+                                const collapsed = [];
+                                let run = [];
+                                const flush = () => {
+                                    if (collapse > 0 && run.length > collapse) {
+                                        collapsed.push(run[0], `…${run[0]}`, run[run.length - 1]);
+                                    } else {
+                                        collapsed.push(...run);
+                                    }
+                                    run = [];
+                                };
+                                for (const number of chain) {
+                                    if (number > range.to) {
+                                        run.push(number);
+                                    } else {
+                                        flush();
+                                        collapsed.push(number);
+                                    }
+                                }
+                                flush();
+                                if (fork) {
+                                    collapsed.push(fork.map(collapseRuns));
+                                }
+                                return collapsed;
+                            };
+                            const graph = getGraph(collapseRuns(getTree(range.to, range.from, roundness, root)), {
                                 horizontalSpacing: 44,
                                 verticalSpacing,
                             });
@@ -164,8 +170,7 @@
                             }
                         }
 
-                        const kept = ({ row }) => row >= trim.from && row <= trim.to;
-                        const shown = [...points.values()].filter(kept);
+                        const shown = [...points.values()];
                         if (!shown.length) {
                             p5.background(255);
                             return;
@@ -175,14 +180,18 @@
                         const minY = Math.min(...shown.map(({ y }) => y));
                         const maxY = Math.max(...shown.map(({ y }) => y));
                         const margin = 40;
-                        // Clear of the panel on the left.
-                        const left = margin + 360 - minX;
-                        const top = margin - minY;
+                        // An open panel covers the left; a hidden or collapsed one leaves the whole width.
+                        const panelWidth = ['true', 'fixed'].includes(driver.values.panel) ? 360 : 0;
+                        // The graph's row numbers sit a margin past its right edge.
+                        const contentWidth = maxX - minX + (view === 'graph' ? margin : 0);
+                        const contentHeight = maxY - minY;
+                        const width = Math.max(window.innerWidth, contentWidth + margin * 2 + panelWidth);
+                        const height = Math.max(window.innerHeight, contentHeight + margin * 2);
+                        // Centred when it fits, against the margin when the page scrolls.
+                        const left = panelWidth + (width - panelWidth - contentWidth) / 2 - minX;
+                        const top = (height - contentHeight) / 2 - minY;
                         if (p5 === p5Instance) {
-                            p5.resizeCanvas(
-                                Math.max(window.innerWidth, maxX - minX + margin * 3 + 360),
-                                Math.max(window.innerHeight, maxY - minY + margin * 2),
-                            );
+                            p5.resizeCanvas(width, height);
                         }
 
                         p5.background(255);
@@ -191,28 +200,22 @@
                         edges.forEach(([child, parent]) => {
                             const a = points.get(child);
                             const b = points.get(parent);
-                            if (kept(a) && kept(b)) {
-                                p5.line(left + a.x, top + a.y, left + b.x, top + b.y);
-                            }
+                            p5.line(left + a.x, top + a.y, left + b.x, top + b.y);
                         });
 
                         p5.textFont('monospace');
                         p5.textSize(11);
                         p5.textAlign(p5.CENTER, p5.CENTER);
-                        points.forEach((point, value) => {
-                            if (!kept(point)) {
-                                return;
-                            }
-                            const { x, y } = point;
+                        points.forEach(({ x, y }, value) => {
                             const inRange = Number.isInteger(value) && value >= range.from && value <= range.to;
                             p5.noStroke();
                             p5.fill(255);
                             p5.rect(left + x - 18, top + y - 8, 36, 16);
                             p5.fill(inRange ? '#ff0000' : 120);
-                            p5.text(Math.round(value * 10) / 10, left + x, top + y);
+                            p5.text(typeof value === 'string' ? '…' : Math.round(value * 10) / 10, left + x, top + y);
                         });
 
-                        // Row numbers to the right, so the trim reads off the picture. Coral rows
+                        // Row numbers to the right, so each number's place reads off the picture. Coral rows
                         // are not straight lines, so only the graph gets them.
                         if (view === 'graph') {
                             p5.fill(180);
@@ -233,17 +236,16 @@
     <body>
         <main></main>
         <control-theme>
-            <control-panel placement="left" heading="Collatz numbers" style="display: none">
+            <control-panel narrow placement="left" heading="Collatz numbers" style="display: none">
                 <binary-toggle id="param-view" stretch>
                     <span slot="graph">Graph</span>
                     <span slot="coral">Coral</span>
                 </binary-toggle>
-                <labeled-numeric-input id="param-root" label="Root" min="1" step="1"></labeled-numeric-input>
+                <labeled-select id="param-root" label="Root"></labeled-select>
                 <compound-range-slider
                     id="param-range"
-                    label="Sequences"
-                    help="Starting numbers, one sequence each"
-                    min="2"
+                    label="Sequence"
+                    min="1"
                     max="100"
                     step="1"
                     decimals="0"
@@ -257,15 +259,15 @@
                     step="1"
                     decimals="0"
                 ></compound-slider>
-                <compound-range-slider
-                    id="param-trim"
-                    label="Trim"
-                    help="Rows kept, counted from 1"
-                    min="1"
-                    max="200"
+                <compound-slider
+                    id="param-collapse"
+                    label="Collapse"
+                    help="Grey runs longer than this get a '…', 0 shows all"
+                    min="0"
+                    max="20"
                     step="1"
                     decimals="0"
-                ></compound-range-slider>
+                ></compound-slider>
                 <help-text
                     >Every sequence runs from the root out to its starting number. Red: starting numbers. Grey: numbers
                     passed on the way.</help-text

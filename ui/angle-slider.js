@@ -176,14 +176,17 @@ export class AngleSlider extends HTMLElement {
         // as 28.800000000000001), so the result keeps only the step's decimals.
         const decimals = (String(step).split('.')[1] ?? '').length;
         const snap = (value) => Number((Math.round(value / step) * step).toFixed(decimals));
+        // Angles are taken one turn on from min, so a -180..180 dial reads 350 as -10
+        // where a 0..360 dial keeps it. The snap can round up to min + 360, which is
+        // min again.
+        const turn = (value) => this.min + ((((value - this.min) % 360) + 360) % 360);
         if (this.wraps) {
-            return snap(((angle % 360) + 360) % 360);
+            const a = snap(turn(angle));
+            return a >= this.min + 360 ? this.min : a;
         }
-        let a = ((angle % 360) + 360) % 360;
-        if (a < this.min || a > this.max) {
-            const distToMin = Math.min(Math.abs(a - this.min), 360 - Math.abs(a - this.min));
-            const distToMax = Math.min(Math.abs(a - this.max), 360 - Math.abs(a - this.max));
-            a = distToMin <= distToMax ? this.min : this.max;
+        let a = turn(angle);
+        if (a > this.max) {
+            a = a - this.max <= this.min + 360 - a ? this.max : this.min;
         }
         return Math.min(this.max, Math.max(this.min, snap(a)));
     }
