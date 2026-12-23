@@ -33,7 +33,12 @@ export function rewrite(source, html) {
         return html.replaceAll('../../mesh/', '/sketches/mesh/').replaceAll('../', './');
     }
     if (!/^(attractors|collatz|mesh)\//.test(source)) return html;
+    // Every published sketch gets passive scroll listeners before p5 loads, so no page has to ask.
     return html
+        .replaceAll(
+            '<script src="../node_modules/p5/lib/p5.js"></script>',
+            '<script src="/sketches/common/passive-window-events.js"></script>\n<script src="/sketches/vendor/p5.min.js"></script>',
+        )
         .replaceAll('../node_modules/p5/lib/p5.js', '/sketches/vendor/p5.min.js')
         .replaceAll('../node_modules/p5.js-svg/dist/p5.svg.js', '/sketches/vendor/p5.svg.js')
         .replaceAll('../node_modules/p5.collide2d/p5.collide2d.js', '/sketches/vendor/p5.collide2d.js')

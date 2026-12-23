@@ -27,6 +27,15 @@
                 root: 1,
                 // Grey runs longer than this many rows show their first and last number around a '…'. 0 shows all.
                 collapse: 5,
+                // 'true' shrinks the picture to the window instead of growing the page, for embeds
+                // that cannot scroll.
+                fit: 'false',
+                // Distance between neighbouring numbers in the coral.
+                step: 40,
+                // 'left' puts a fitted picture against the left margin instead of the middle.
+                align: 'center',
+                // Moves the picture left by this share of the window width, past the edge if need be.
+                shift: 0,
             };
 
             const controls = {
@@ -158,7 +167,7 @@
                                     initialAngle: p5.PI * 1.5,
                                     oddAngle: p5.radians(15.3),
                                     evenAngle: p5.radians(20.7),
-                                    step: () => 40,
+                                    step: () => values.step,
                                     roundness,
                                 });
                                 for (let index = start; index < sequence.length; index++) {
@@ -179,22 +188,41 @@
                         const maxX = Math.max(...shown.map(({ x }) => x));
                         const minY = Math.min(...shown.map(({ y }) => y));
                         const maxY = Math.max(...shown.map(({ y }) => y));
-                        const margin = 40;
+                        // A fitted picture is already small, so it gives up most of the margin.
+                        const margin = values.fit === 'true' ? 12 : 40;
                         // An open panel covers the left; a hidden or collapsed one leaves the whole width.
                         const panelWidth = ['true', 'fixed'].includes(driver.values.panel) ? 360 : 0;
                         // The graph's row numbers sit a margin past its right edge.
                         const contentWidth = maxX - minX + (view === 'graph' ? margin : 0);
                         const contentHeight = maxY - minY;
-                        const width = Math.max(window.innerWidth, contentWidth + margin * 2 + panelWidth);
-                        const height = Math.max(window.innerHeight, contentHeight + margin * 2);
-                        // Centred when it fits, against the margin when the page scrolls.
-                        const left = panelWidth + (width - panelWidth - contentWidth) / 2 - minX;
-                        const top = (height - contentHeight) / 2 - minY;
+                        const fit = values.fit === 'true';
+                        const scale = fit
+                            ? Math.min(
+                                  1,
+                                  (window.innerWidth - panelWidth - margin * 2) / contentWidth,
+                                  (window.innerHeight - margin * 2) / contentHeight,
+                              )
+                            : 1;
+                        const width = fit
+                            ? window.innerWidth
+                            : Math.max(window.innerWidth, contentWidth + margin * 2 + panelWidth);
+                        const height = fit
+                            ? window.innerHeight
+                            : Math.max(window.innerHeight, contentHeight + margin * 2);
+                        // Centred when it fits, against the margin when the page scrolls. Divided by the
+                        // scale because p5.scale below multiplies the offsets too.
+                        const free =
+                            values.align === 'left' ? 0 : (width - panelWidth - margin * 2 - contentWidth * scale) / 2;
+                        const left = (panelWidth + margin + Math.max(0, free) - values.shift * width) / scale - minX;
+                        const top = (height - contentHeight * scale) / 2 / scale - minY;
                         if (p5 === p5Instance) {
                             p5.resizeCanvas(width, height);
                         }
 
                         p5.background(255);
+                        // draw() is called by hand, not by p5's loop, so the transform is not reset between calls.
+                        p5.push();
+                        p5.scale(scale);
                         p5.strokeWeight(1);
                         p5.stroke(200);
                         edges.forEach(([child, parent]) => {
@@ -222,6 +250,7 @@
                             const rows = new Map(shown.map(({ row, y }) => [row, y]));
                             rows.forEach((y, row) => p5.text(row, left + maxX + margin, top + y));
                         }
+                        p5.pop();
                     };
                 }, root);
                 return api;

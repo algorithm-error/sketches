@@ -5,6 +5,7 @@ const pages = [
     { slug: 'apply-button', title: 'Apply button' },
     { slug: 'acknowledge-button', title: 'Acknowledge button' },
     { slug: 'random-seed-button', title: 'Random seed button' },
+    { slug: 'loading-label', title: 'Loading label' },
     { slug: 'numeric-input', title: 'Number input' },
     { slug: 'size-input', title: 'Size input' },
     { slug: 'coordinate-input', title: 'Coordinate input' },

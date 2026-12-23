@@ -39,6 +39,40 @@ function groupByColor() {
 }
 
 /**
+ * Moves the paths of an svg into one Inkscape layer per palette color, named e.g. "5 carmine-48".
+ * Layers follow the palette order and are numbered, because NextDraw requires layer names to start with a number.
+ * Palette entries with the same RGB share one layer, named after the first of them.
+ * @param {SVGElement} svg
+ * @param {Object<string, number[]>} palette - color name to [r, g, b]
+ */
+export function groupByPalette(svg, palette) {
+    const INKSCAPE = 'http://www.inkscape.org/namespaces/inkscape';
+    const pathsByColor = new Map();
+    svg.querySelectorAll('path').forEach((path) => {
+        const stroke = path.getAttribute('stroke');
+        const color = (!stroke || stroke === 'none' ? path.getAttribute('fill') : stroke).replace(/\s/g, '');
+        if (!pathsByColor.has(color)) pathsByColor.set(color, []);
+        pathsByColor.get(color).push(path);
+    });
+
+    svg.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:inkscape', INKSCAPE);
+    let number = 0;
+    Object.entries(palette).forEach(([name, rgb]) => {
+        const color = `rgb(${rgb.join(',')})`;
+        const paths = pathsByColor.get(color);
+        if (!paths) return;
+        pathsByColor.delete(color);
+        number++;
+        const layer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        layer.setAttribute('id', `layer${number}`);
+        layer.setAttributeNS(INKSCAPE, 'inkscape:groupmode', 'layer');
+        layer.setAttributeNS(INKSCAPE, 'inkscape:label', `${number} ${name}`);
+        layer.append(...paths);
+        svg.appendChild(layer);
+    });
+}
+
+/**
  * Extracts the "d" attribute from a path element string or returns the string as-is if it's already a d attribute.
  */
 export function extractPathD(input) {

@@ -65,6 +65,9 @@ export { ControlToggle } from './control-toggle.js';
 import './help-text.js';
 export { HelpText } from './help-text.js';
 
+import './loading-label.js';
+export { LoadingLabel } from './loading-label.js';
+
 import './labeled-input.js';
 export { LabeledInput } from './labeled-input.js';
 

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>Loading label – UI Kit</title>
+        <meta
+            property="og:description"
+            content="Customizable computational graphics printed with pen on paper, UI kit for P5 sketches and articles."
+        />
+        <meta property="og:image" content="https://algorithmerror.tech/share.jpg" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <link rel="stylesheet" href="docs.css" />
+        <script type="module" src="../control-theme.js"></script>
+        <script type="module" src="../loading-label.js"></script>
+        <script type="module" src="./code-snippet.js"></script>
+        <script type="module" src="./docs-sidebar.js"></script>
+    </head>
+    <body>
+        <control-theme>
+            <aside>
+                <docs-sidebar current="loading-label"></docs-sidebar>
+            </aside>
+            <main>
+                <h1>Loading label</h1>
+                <p>
+                    A caption in uppercase monospace followed by three periods that blink in turn. It takes its size and
+                    color from around it. Used by the play/stop button's "Playing" label and by article sketches while
+                    they load.
+                </p>
+
+                <section aria-label="Basic">
+                    <h2>Basic</h2>
+                    <div>
+                        <loading-label>Loading</loading-label>
+                    </div>
+                    <code-snippet></code-snippet>
+                </section>
+            </main>
+        </control-theme>
+    </body>
+</html>

@@ -1,4 +1,5 @@
 import './control-button.js';
+import './loading-label.js';
 
 const template = document.createElement('template');
 template.innerHTML = `
@@ -18,26 +19,6 @@ template.innerHTML = `
         }
         :host([size="small"]) {
             --button-width: 7em;
-        }
-
-        /* Three periods in the button's own font, so they sit on the caption's baseline. */
-        .dots,
-        .dots > span {
-            display: inline;
-        }
-        .dots > span {
-            animation: dot-blink 1.2s infinite;
-        }
-        .dots > span:nth-child(2) {
-            animation-delay: 0.2s;
-        }
-        .dots > span:nth-child(3) {
-            animation-delay: 0.4s;
-        }
-        @keyframes dot-blink {
-            0% { opacity: 0.25; }
-            33% { opacity: 1; }
-            100% { opacity: 0.25; }
         }
 
         span { display: none; }
@@ -77,7 +58,7 @@ template.innerHTML = `
         <span class="label-stopped">Stopped</span>
         <span class="label-play">Play</span>
         <span class="label-playing">
-            Playing<span class="dots" aria-hidden="true">&nbsp;<span>.</span><span>.</span><span>.</span></span>
+            <loading-label>Playing</loading-label>
         </span>
         <span class="label-stop">Stop</span>
     </control-button>
